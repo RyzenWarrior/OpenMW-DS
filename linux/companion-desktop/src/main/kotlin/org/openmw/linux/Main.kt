@@ -171,6 +171,7 @@ fun main(args: Array<String>) {
             focusable = env("OPENMW_DS_BOTTOM_FOCUSABLE") == "1",
         ) {
             LaunchedEffect(Unit) {
+                if (env("OPENMW_DS_BOTTOM_MOUSE") != "1") TouchInput.install(window)
                 if (env("OPENMW_DS_BOTTOM_MODE") == "armada") GamescopeClaim.start(WINDOW_TITLE)
             }
             env("OPENMW_DS_BOTTOM_SNAPSHOT")?.let { out ->

@@ -28,6 +28,7 @@ set +e
 DISPLAY=:77 HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" \
   XDG_CACHE_HOME="$T/home/.cache" OPENMW_DS_BOTTOM_SCREEN=0 SKIKO_RENDER_API=${SKIKO_RENDER_API:-SOFTWARE} \
   OPENMW_DS_BOTTOM_SNAPSHOT="$T/shot.png" OPENMW_DS_BOTTOM_SNAPSHOT_DELAY=25 OPENMW_DS_BOTTOM_SNAPSHOT_EXIT=1 \
+  OPENMW_DS_BOTTOM_SNAPSHOT_ACTIONS="${SMOKE_ACTIONS:-tap:952,988}" \
   timeout 120 "$APPDIR/bin/openmw-ds-bottom" --debug > "$T/app.log" 2>&1
 rc=$?
 set -e
@@ -37,6 +38,7 @@ echo "---"
 [[ $rc -eq 0 ]] || fail "the app exited with $rc"
 grep -q 'replay done; live' "$T/app.log" || fail "the app never went live"
 grep -q '^SNAPSHOT ' "$T/app.log" || fail "no snapshot"
+grep -q 'sent as touch' "$T/app.log" || fail "touch input was not installed"
 grep '^SNAPSHOT ' "$T/app.log"
 if [[ -n "${GITHUB_ACTIONS:-}" && -f "$T/shot.thumb.jpg" ]]; then
   b64=$(base64 -w0 "$T/shot.thumb.jpg")

@@ -17,9 +17,47 @@ import kotlinx.coroutines.withContext
  * if OPENMW_DS_BOTTOM_SNAPSHOT_EXIT=1.
  */
 object Snapshot {
+    private fun runAction(window: Window, action: String) {
+        val robot = Robot()
+        val kind = action.substringBefore(':')
+        val n = action.substringAfter(':').split(',').map { it.trim().toInt() }
+        val ox = window.locationOnScreen.x
+        val oy = window.locationOnScreen.y
+        val mask = java.awt.event.InputEvent.BUTTON1_DOWN_MASK
+        when (kind) {
+            "tap" -> {
+                robot.mouseMove(ox + n[0], oy + n[1])
+                robot.delay(50)
+                robot.mousePress(mask)
+                robot.delay(80)
+                robot.mouseRelease(mask)
+            }
+            "drag" -> {
+                robot.mouseMove(ox + n[0], oy + n[1])
+                robot.delay(50)
+                robot.mousePress(mask)
+                val steps = 20
+                for (i in 1..steps) {
+                    robot.mouseMove(ox + n[0] + (n[2] - n[0]) * i / steps, oy + n[1] + (n[3] - n[1]) * i / steps)
+                    robot.delay(15)
+                }
+                robot.mouseRelease(mask)
+            }
+            else -> Log.w("Snapshot", "unknown action $action")
+        }
+        Log.i("Snapshot", "did $action")
+    }
+
     suspend fun take(window: Window, out: File) {
         val delaySec = System.getenv("OPENMW_DS_BOTTOM_SNAPSHOT_DELAY")?.toLongOrNull() ?: 15L
-        delay(delaySec * 1000)
+        val actions = System.getenv("OPENMW_DS_BOTTOM_SNAPSHOT_ACTIONS").orEmpty()
+            .split(';').map { it.trim() }.filter { it.isNotEmpty() }
+        delay(maxOf(0L, delaySec * 1000 - actions.size * 2500L))
+        // Scripted input before the picture, e.g. "tap:140,988;drag:620,700,620,300" (window pixels).
+        for (a in actions) {
+            withContext(Dispatchers.IO) { runAction(window, a) }
+            delay(2500)
+        }
         val bounds = window.bounds
         val img = withContext(Dispatchers.IO) { Robot().createScreenCapture(bounds) }
         var nonBlack = 0
