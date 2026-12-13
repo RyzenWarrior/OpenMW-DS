@@ -35,11 +35,11 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $(grep -v '^#' linux/ubuntu-deps.txt)
+          linux/ci-step.sh "apt update" sudo apt-get update -qq
+          linux/ci-step.sh "Install dependencies" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $(grep -v '^#' linux/ubuntu-deps.txt)
 
       - name: Test the bottom-screen connection
-        run: linux/tests/run.sh
+        run: linux/ci-step.sh "Connection test" linux/tests/run.sh
 
       - name: Compiler cache
         uses: actions/cache@v4
@@ -54,7 +54,7 @@ jobs:
         run: |
           export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=2G
           ccache -z || true
-          linux/build.sh --out "$PWD/linux/out" ${{ inputs.openmw_ref && format('--openmw-ref {0}', inputs.openmw_ref) || '' }}
+          linux/ci-step.sh "Build" linux/build.sh --out "$PWD/linux/out" ${{ inputs.openmw_ref && format('--openmw-ref {0}', inputs.openmw_ref) || '' }}
           ccache -s || true
 
       - name: Check the game binary
