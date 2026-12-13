@@ -221,7 +221,7 @@ object GameLink {
      */
     fun call(name: String, vararg args: Any, wait: Boolean = false, timeoutMs: Long = 500): Result? {
         if (!connected) return null
-        if (natives.isNotEmpty() && name !in natives) {
+        if (natives.isNotEmpty() && !natives.containsKey(name)) {
             if (warned.add(name)) Log.w(TAG, "the game has no native $name (older build?)")
             return null
         }
