@@ -165,8 +165,10 @@ object TopScreen {
             val m = map ?: continue
             val show = visible.value
             val flags = (if (show) FLAG_VISIBLE else 0) or (if (show && takesTaps.value) FLAG_TAPS else 0)
-            // Draw while something is up (and once more as it goes, so no stale frame lingers).
-            if (show || lastSeen) {
+            // Rendering is also what runs the panels' recomposition, which is how "is anything up"
+            // changes at all, so render whenever something changed, shown or not, and once more
+            // as the last panel goes so no stale frame lingers.
+            run {
                 if (show != lastSeen || s.hasInvalidations() || touching) {
                     val img = runCatching { s.render(System.nanoTime()) }.getOrElse {
                         Log.e(TAG, "top-screen frame failed", it)
