@@ -26,7 +26,7 @@ for _ in $(seq 50); do [[ -S "$OPENMW_DS_SOCKET" ]] && break; sleep 0.1; done
 
 set +e
 DISPLAY=:77 HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" \
-  XDG_CACHE_HOME="$T/home/.cache" OPENMW_DS_BOTTOM_SCREEN=0 \
+  XDG_CACHE_HOME="$T/home/.cache" OPENMW_DS_BOTTOM_SCREEN=0 SKIKO_RENDER_API=${SKIKO_RENDER_API:-SOFTWARE} \
   OPENMW_DS_BOTTOM_SNAPSHOT="$T/shot.png" OPENMW_DS_BOTTOM_SNAPSHOT_DELAY=25 OPENMW_DS_BOTTOM_SNAPSHOT_EXIT=1 \
   timeout 120 "$APPDIR/bin/openmw-ds-bottom" --debug > "$T/app.log" 2>&1
 rc=$?

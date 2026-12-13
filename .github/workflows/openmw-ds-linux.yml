@@ -58,7 +58,7 @@ jobs:
       - name: Smoke test against a stand-in game
         run: |
           linux/ci-step.sh "apt update" sudo apt-get update -qq
-          linux/ci-step.sh "Install Xvfb" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb build-essential python3
+          linux/ci-step.sh "Install Xvfb" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb build-essential python3 libegl1 libgl1 libgl1-mesa-dri libfontconfig1 libxrender1 libxtst6 libxi6
           linux/ci-step.sh "Bottom screen smoke test" linux/tests/bottom-smoke.sh linux/companion-desktop/build/compose/binaries/main/app/openmw-ds-bottom
 
       - uses: actions/upload-artifact@v4
