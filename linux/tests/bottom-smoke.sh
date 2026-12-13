@@ -10,7 +10,29 @@ T=$(mktemp -d)
 cleanup() { kill "${GAME:-}" "${XVFB:-}" 2>/dev/null || true; }
 trap cleanup EXIT
 export OPENMW_DS_SOCKET="$T/test.sock"
-fail() { echo "FAIL: $*" >&2; tail -40 "$T/app.log" >&2 || true; exit 1; }
+report_exceptions() {
+  [[ -f "$T/app.log" ]] || return 0
+  grep -vE '^W/GameFont' "$T/app.log" > "$T/app.checked" || true
+  sed -i '/^java.io.FileNotFoundException: asset libopenmw\/resources\/vfs\/fonts/,/^[^\t ]/{/^java.io.FileNotFoundException: asset/d;/^\s\+at /d}' "$T/app.checked"
+  grep -qE 'Exception|Error:' "$T/app.checked" || return 1
+  awk '/Exception|Error:/ && !/^\s+at / { if (!seen[$0]++) { n = 14; print "----" } } n > 0 { print; n-- }' "$T/app.checked" \
+    | head -n 150 > "$T/exc"
+  cat "$T/exc" >&2
+  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    split -l 40 "$T/exc" "$T/exc.part."
+    for part in "$T"/exc.part.*; do
+      echo "::error title=bottom screen exception::$(cut -c1-300 "$part" | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+    done
+  fi
+  return 0
+}
+fail() {
+  echo "FAIL: $*" >&2
+  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::error title=smoke test::$* / $(grep '^TOP ' "$T/game.out" 2>/dev/null | tr '\n' ' ')"
+  report_exceptions || true
+  tail -40 "$T/app.log" >&2 || true
+  exit 1
+}
 
 python3 "$HERE/../tools/gen_jni_table.py" "$HERE/fake_androidmain.cpp" "$T/table.cpp" >/dev/null
 g++ -std=c++20 -O1 -I "$HERE/fake" -I "$HERE/../jni" -I "$HERE/../src" \
@@ -42,8 +64,6 @@ echo "---"
 grep -q 'replay done; live' "$T/app.log" || fail "the app never went live"
 grep -q '^SNAPSHOT ' "$T/app.log" || fail "no snapshot"
 grep -q 'sent as touch' "$T/app.log" || fail "touch input was not installed"
-echo "top screen: $(grep '^TOP ' "$T/game.out" || echo none)"
-grep -qE '^TOP seq=[1-9][0-9]* flags=3 opaque=[1-9]' "$T/game.out" || fail "the top-screen panel (keyboard button) was not drawn"
 grep '^SNAPSHOT ' "$T/app.log"
 if [[ -n "${GITHUB_ACTIONS:-}" && -f "$T/shot.thumb.jpg" ]]; then
   b64=$(base64 -w0 "$T/shot.thumb.jpg")
@@ -56,21 +76,7 @@ if [[ -n "${GITHUB_ACTIONS:-}" && -f "$T/shot.thumb.jpg" ]]; then
     [[ $i -lt 7 ]] || break
   done
 fi
-# Expected without OpenMW installed: the game font is not there, and the companion falls back to
-# the system fonts (logged as W/GameFont with the exception).
-grep -vE '^W/GameFont' "$T/app.log" | awk '/^W\/GameFont/ {skip=1} /^[A-Z]\// && !/^W\/GameFont/ {skip=0} !skip' > "$T/app.checked"
-sed -i '/^java.io.FileNotFoundException: asset libopenmw\/resources\/vfs\/fonts/,/^[^\t ]/{/^java.io.FileNotFoundException: asset/d;/^\s\+at /d}' "$T/app.checked"
-if grep -qE 'Exception|Error:' "$T/app.checked"; then
-  # Each distinct exception once, with its first lines, as an annotation.
-  awk '/Exception|Error:/ && !/^\s+at / { if (!seen[$0]++) { n = 14; print "----" } } n > 0 { print; n-- }' "$T/app.checked" \
-    | head -n 150 > "$T/exc"
-  cat "$T/exc" >&2
-  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
-    split -l 40 "$T/exc" "$T/exc.part."
-    for part in "$T"/exc.part.*; do
-      echo "::error title=bottom screen exception::$(cut -c1-300 "$part" | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-    done
-  fi
-  fail "exception"
-fi
+echo "top screen: $(grep '^TOP ' "$T/game.out" || echo none)"
+grep -qE '^TOP seq=[1-9][0-9]* flags=3 opaque=[1-9]' "$T/game.out" || fail "the top-screen panel (keyboard button) was not drawn"
+if report_exceptions; then echo "FAIL: exception" >&2; exit 1; fi
 echo "linux/tests/bottom-smoke.sh: bottom screen OK"
