@@ -41,8 +41,13 @@ int main(int argc, char** argv)
     });
     while (std::chrono::steady_clock::now() < end)
     {
-        char buf[128];
-        std::snprintf(buf, sizeof buf, "COMPANION_STATS:{\"health\":{\"current\":%d}}", n++);
+        char buf[512];
+        // Same shape as companion.lua's COMPANION_STATS, so the bottom screen leaves its splash.
+        std::snprintf(buf, sizeof buf,
+            "COMPANION_STATS:{\"health\":{\"current\":%d,\"max\":100},\"magicka\":{\"current\":40,\"max\":80},"
+            "\"fatigue\":{\"current\":150,\"max\":200},\"cell\":\"Seyda Neen\",\"cellExt\":true,\"cellGX\":-2,"
+            "\"cellGY\":-9,\"pos\":{\"x\":-11000,\"y\":-71000,\"z\":100},\"rotZ\":0.5,\"gold\":42}",
+            n++ % 100);
         emitLine(buf);
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }

@@ -43,13 +43,19 @@ if [[ -n "${GITHUB_ACTIONS:-}" && -f "$T/shot.thumb.jpg" ]]; then
   i=0
   while [[ -n "$b64" ]]; do
     i=$((i + 1))
-    echo "::notice title=bottom-thumb-$i::${b64:0:30000}"
-    b64=${b64:30000}
+    # Annotations hold at most 4096 characters, and a step gets at most 10.
+    echo "::notice title=bottom-thumb-$i::${b64:0:4000}"
+    b64=${b64:4000}
+    [[ $i -lt 7 ]] || break
   done
 fi
-if grep -qE 'Exception|Error:' "$T/app.log"; then
+# Expected without OpenMW installed: the game font is not there, and the companion falls back to
+# the system fonts (logged as W/GameFont with the exception).
+grep -vE '^W/GameFont' "$T/app.log" | awk '/^W\/GameFont/ {skip=1} /^[A-Z]\// && !/^W\/GameFont/ {skip=0} !skip' > "$T/app.checked"
+sed -i '/^java.io.FileNotFoundException: asset libopenmw\/resources\/vfs\/fonts/,/^[^\t ]/{/^java.io.FileNotFoundException: asset/d;/^\s\+at /d}' "$T/app.checked"
+if grep -qE 'Exception|Error:' "$T/app.checked"; then
   # Each distinct exception once, with its first lines, as an annotation.
-  awk '/Exception|Error:/ && !/^\s+at / { if (!seen[$0]++) { n = 14; print "----" } } n > 0 { print; n-- }' "$T/app.log" \
+  awk '/Exception|Error:/ && !/^\s+at / { if (!seen[$0]++) { n = 14; print "----" } } n > 0 { print; n-- }' "$T/app.checked" \
     | head -n 150 > "$T/exc"
   cat "$T/exc" >&2
   if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
