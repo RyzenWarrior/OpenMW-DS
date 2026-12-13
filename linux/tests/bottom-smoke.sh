@@ -37,11 +37,6 @@ echo "---"
 [[ $rc -eq 0 ]] || fail "the app exited with $rc"
 grep -q 'replay done; live' "$T/app.log" || fail "the app never went live"
 grep -q '^SNAPSHOT ' "$T/app.log" || fail "no snapshot"
-if grep -qE 'Exception|Error:' "$T/app.log"; then
-  echo "exceptions in the log:" >&2
-  grep -nE -B2 -A12 'Exception|Error:' "$T/app.log" | head -120 >&2
-  fail "exception"
-fi
 grep '^SNAPSHOT ' "$T/app.log"
 if [[ -n "${GITHUB_ACTIONS:-}" && -f "$T/shot.thumb.jpg" ]]; then
   b64=$(base64 -w0 "$T/shot.thumb.jpg")
@@ -51,5 +46,18 @@ if [[ -n "${GITHUB_ACTIONS:-}" && -f "$T/shot.thumb.jpg" ]]; then
     echo "::notice title=bottom-thumb-$i::${b64:0:30000}"
     b64=${b64:30000}
   done
+fi
+if grep -qE 'Exception|Error:' "$T/app.log"; then
+  # Each distinct exception once, with its first lines, as an annotation.
+  awk '/Exception|Error:/ && !/^\s+at / { if (!seen[$0]++) { n = 14; print "----" } } n > 0 { print; n-- }' "$T/app.log" \
+    | head -n 150 > "$T/exc"
+  cat "$T/exc" >&2
+  if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    split -l 40 "$T/exc" "$T/exc.part."
+    for part in "$T"/exc.part.*; do
+      echo "::error title=bottom screen exception::$(cut -c1-300 "$part" | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+    done
+  fi
+  fail "exception"
 fi
 echo "linux/tests/bottom-smoke.sh: bottom screen OK"
