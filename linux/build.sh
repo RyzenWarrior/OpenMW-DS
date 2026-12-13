@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # OpenMW-DS for Linux: build OpenMW with the bottom-screen companion.
 #
-#   linux/build.sh [--openmw-ref REF] [--out DIR] [--jobs N] [--bottom-dist DIR]
+#   linux/build.sh [--openmw-ref REF] [--out DIR] [--jobs N] [--bottom-dist DIR] [--release-id ID]
 #
 # REF is any OpenMW tag, branch or commit (default: the commit the Android release is
 # pinned to, read from app/src/main/cpp/openmw/CMakeLists.txt). Examples:
@@ -24,12 +24,14 @@ OUT="$ROOT/linux/out"
 JOBS=$(nproc)
 REF=""
 BOTTOM_DIST=""
+RELEASE_ID=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --openmw-ref) REF=$2; shift 2 ;;
     --out) OUT=$2; shift 2 ;;
     --jobs) JOBS=$2; shift 2 ;;
     --bottom-dist) BOTTOM_DIST=$2; shift 2 ;;
+    --release-id) RELEASE_ID=$2; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -108,8 +110,10 @@ else
   echo "build: no --bottom-dist, so the package has no bottom-screen app (game + protocol only)"
 fi
 cc -std=c11 -O2 -Wall "$HERE/tools/openmw-ds-probe.c" -o "$STAGE/usr/bin/openmw-ds-probe"
+install -m 755 "$HERE/updater/openmw-ds-launch" "$STAGE/usr/bin/openmw-ds-launch"
 DS_COMMIT=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 cat > "$DATA/BUILD-INFO" <<EOF
+release=${RELEASE_ID:-dev-$(date -u +%Y%m%d-%H%M)}
 openmw_ref=$REF
 openmw_commit=$OPENMW_COMMIT
 openmw_ds_commit=$DS_COMMIT

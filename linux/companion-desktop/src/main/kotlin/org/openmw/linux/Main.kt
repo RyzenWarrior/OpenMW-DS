@@ -14,6 +14,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +103,37 @@ private fun ThorScaled(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * A message from the updater (linux/updater/openmw-ds-launch), e.g. "the update was rolled back":
+ * shown over the companion for a few seconds after start, once.
+ */
+@Composable
+private fun UpdaterNotice() {
+    val text = remember {
+        runCatching {
+            val f = File(Paths.dsData, "notice.txt")
+            if (!f.isFile || System.currentTimeMillis() - f.lastModified() > 6 * 3600_000L) return@runCatching null
+            f.readText().trim().also { f.renameTo(File(Paths.dsData, "notice.shown.txt")) }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+    var visible by remember { mutableStateOf(text != null) }
+    LaunchedEffect(text) {
+        if (text != null) {
+            kotlinx.coroutines.delay(15_000)
+            visible = false
+        }
+    }
+    if (visible && text != null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Text(
+                text,
+                color = Color(0xFFE8DCC4), fontSize = 14.sp,
+                modifier = Modifier.padding(12.dp).background(Color(0xE6201810)).padding(14.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun LinkNotice() {
     val status by GameLink.status.collectAsState()
@@ -143,6 +176,7 @@ fun main(args: Array<String>) {
             }
         }
     }
+    Health.mark("started")
     GameLink.start()
     Host.start(CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
@@ -180,6 +214,7 @@ fun main(args: Array<String>) {
             ThorScaled {
                 CompanionScreen()
                 LinkNotice()
+                UpdaterNotice()
             }
         }
     }

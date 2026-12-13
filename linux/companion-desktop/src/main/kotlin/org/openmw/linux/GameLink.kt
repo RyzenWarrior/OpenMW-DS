@@ -66,18 +66,15 @@ object GameLink {
     private fun runLoop() {
         val path = socketPath()
         Log.i(TAG, "waiting for the game on $path")
-        var announcedWait = false
         while (true) {
             val ch = try {
                 SocketChannel.open(StandardProtocolFamily.UNIX).also {
                     it.connect(UnixDomainSocketAddress.of(path.toPath()))
                 }
             } catch (_: Exception) {
-                if (!announcedWait) announcedWait = true
-                Thread.sleep(400)
+                    Thread.sleep(400)
                 continue
             }
-            announcedWait = false
             channel = ch
             _status.value = Status.REPLAYING
             Log.i(TAG, "connected to the game")
@@ -135,6 +132,7 @@ object GameLink {
                     throw IllegalStateException("incompatible game")
                 }
                 Log.i(TAG, "game ready: protocol $proto, ${natives.size} native functions")
+                Health.mark("linked")
             }
             'C' -> {
                 val method = r.str()
@@ -150,6 +148,7 @@ object GameLink {
                 _status.value = Status.LIVE
                 everConnected = true
                 Log.i(TAG, "replay done; live")
+                Health.mark("live")
             }
             'R' -> {
                 val id = r.u32()

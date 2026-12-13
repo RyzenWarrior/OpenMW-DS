@@ -35,7 +35,6 @@ libgbm.so.*
 libdrm.so.*
 libdrm_*
 libvulkan.so.*
-libOpenCL.so.*
 libva.so.*
 libva-*
 libvdpau.so.*
@@ -66,6 +65,7 @@ libSM.so.*
 libasound.so.*
 libpulse.so.*
 libpulse-simple.so.*
+libpulsecommon-*
 libjack.so.*
 libpipewire-*
 # system services and core libraries that are always there and tied to the system

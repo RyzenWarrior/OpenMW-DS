@@ -14,7 +14,13 @@ object GameCallbacks {
 
     fun dispatch(method: String, a: List<Any?>) {
         when (method) {
-            "onCompanionLine" -> GameStateRepository.onJniLine(a[0] as String)
+            "onCompanionLine" -> {
+                val line = a[0] as String
+                // Milestones for the updater's health check (Health.kt).
+                if (line.startsWith("COMPANION_STATS:")) Health.mark("ingame")
+                else if (line.startsWith("COMPANION_SAVE_ID:")) Health.mark("save")
+                GameStateRepository.onJniLine(line)
+            }
             "onCompanionMapTexture" -> GameStateRepository.onMapTexture(
                 a[0] as Int, a[1] as Int, a[2] as Int, a[3] as Int, a[4] as Int,
                 a[5] as Float, a[6] as Float, a[7] as Float, a[8] as Float, a[9] as Float,

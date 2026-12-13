@@ -4,15 +4,16 @@ A Linux ARM64 build of OpenMW-DS: regular desktop OpenMW (full OpenGL, its own l
 settings, normal mods) with the companion's engine changes, and the companion's bottom screen
 as a Linux app.
 
-**Status: stage 2 of 3.**
+**Status: stage 3 of 3 (built and tested in CI; not yet tried on a Thor).**
 
 1. **Engine**: OpenMW with the companion patches and a Linux connection for the bottom
    screen. Built on GitHub for ARM64. *Done.*
 2. **Bottom screen** (`companion-desktop/`): Josh's companion UI, built for Compose for
    Desktop, started on the Thor's bottom screen through ArmadaOS's `armada-run-bottom`.
    *Builds and runs against a stand-in game in CI; not yet tried on a Thor.*
-3. **Package and updates**: one AppImage, launched from Steam; an updater that keeps the last
-   working version, tries new ones on probation and rolls back automatically. *Not started.*
+3. **Package and updates** (`bundle/`, `updater/`, the release workflow): a self-contained
+   folder that runs on ArmadaOS (tested on Fedora in CI), and a launcher that updates from this
+   repository's releases, tries each new build on probation and rolls back automatically.
 
 ## How it fits together
 
@@ -93,7 +94,42 @@ linux/build.sh --openmw-ref openmw-0.51.0  # another OpenMW
 linux/apply-patches.sh <openmw-src> --report   # just check which patches apply
 ```
 
-## Trying it on the Thor (Desktop Mode)
+## Installing on the Thor
+
+1. Download `OpenMW-DS-aarch64.tar.gz` from this repository's Releases (or the
+   `OpenMW-DS-aarch64-…` artifact of an Actions run) and unpack it anywhere, e.g. in Desktop
+   Mode's file manager or `tar -xzf OpenMW-DS-aarch64.tar.gz`.
+2. First time only: `OpenMW-DS-aarch64/OpenMW-DS --launcher` opens OpenMW's own launcher to point
+   it at your Morrowind data (its wizard can install it from the game's files) and pick mods.
+3. `OpenMW-DS-aarch64/OpenMW-DS --install` sets up updates: it copies this build to
+   `~/.local/share/openmw-ds/versions/` and adds an **OpenMW-DS** app entry. Add that entry to
+   Steam (Desktop Mode: right-click → Add to Steam) and start the game from Steam's Game Mode.
+
+### Updates and rollback
+
+`~/.local/share/openmw-ds/openmw-ds-launch` (what the app entry starts) runs the current
+version and, while you play, checks this repository's releases for a newer build of your
+channel and downloads it. The next start tries it **on probation**:
+
+- your OpenMW settings and saves are backed up first (`~/.local/share/openmw-ds/backups/`, the
+  last 3 kept);
+- after the session it checks how it went: the game must exit normally and the bottom screen
+  must have connected and received in-game data (the bottom screen records this);
+- good → it becomes the version to fall back to. Bad (a crash, or a bottom screen that never
+  got data) → the previous version is put back at once, OpenMW's settings are restored from the
+  backup, that build is never offered again, and the bottom screen says so at the next start.
+
+`openmw-ds-launch --status | --check | --rollback | --use <id> | --channel stable|nightly |
+--updates on|off`. `stable` follows the OpenMW version Josh's Android release uses; `nightly`
+follows OpenMW's development branch.
+
+Releases come from **Actions → OpenMW-DS Linux releases**: every Monday it builds with Josh's
+newest companion code (no fork syncing needed), rebuilding only channels where something
+changed, and publishes a release; a failed build opens an issue instead and players keep what
+they have. Scheduled runs only start from the repository's default branch, so this branch
+needs to be merged into `main` for the weekly run.
+
+## Trying a build directly (Desktop Mode)
 
 Set up Morrowind for OpenMW as usual (the OpenMW launcher's first-run wizard can do it), then:
 
@@ -111,8 +147,8 @@ screen logs to `/tmp/openmw-ds-bottom-<uid>.log`. `OPENMW_DS_BOTTOM=off` starts 
 also be started (or restarted) by itself while the game runs: it gets the current state from
 the game's replay.
 
-The tarball is built on Ubuntu; until stage 3 bundles its libraries, the game may need
-libraries ArmadaOS does not have (the bottom-screen app carries its own Java runtime).
+That tarball (`openmw-ds-linux-arm64`) uses the build machine's libraries; the
+`OpenMW-DS-aarch64` bundle above is the one meant for other systems.
 
 ## Updating to a newer OpenMW
 

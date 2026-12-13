@@ -8,8 +8,8 @@
 set -eu
 TARBALL=$1
 if command -v dnf >/dev/null; then
-    dnf -y -q install mesa-libGL mesa-libEGL libglvnd-glx libX11 libXext libXrandr libXi \
-        libXcursor libXinerama libXrender libXtst libXxf86vm libXScrnSaver libxkbcommon \
+    dnf -y -q install mesa-libGL mesa-libEGL libglvnd-glx libglvnd-opengl libX11 libXext libXrandr libXi \
+        libXcursor libXinerama libXrender libXtst libXxf86vm libXScrnSaver libICE libSM libxkbcommon \
         libxkbcommon-x11 xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil \
         xcb-util-cursor libwayland-client libwayland-cursor libwayland-egl libdecor libdrm \
         mesa-libgbm alsa-lib pulseaudio-libs fontconfig freetype dbus-libs libuuid \

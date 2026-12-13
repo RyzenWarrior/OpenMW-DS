@@ -8,6 +8,9 @@
 #   OpenMW-DS --bottom        only the bottom screen (connects to a running game)
 #   OpenMW-DS --probe ...     openmw-ds-probe (see linux/PROTOCOL.md)
 #   OpenMW-DS --version       what this build is
+#   OpenMW-DS --install       set up automatic updates with rollback: copies this build to
+#                             ~/.local/share/openmw-ds and adds an "OpenMW-DS" app entry
+#                             (start that one from now on, e.g. add it to Steam)
 # Anything else is passed to OpenMW (e.g. --skip-menu --load-savegame=...).
 HERE=$(dirname "$(readlink -f "$0")")
 export OPENMW_DS_APPDIR="$HERE"
@@ -23,6 +26,7 @@ case "${1:-}" in
     --probe) shift; exec "$BIN/openmw-ds-probe" "$@" ;;
     --game-only) shift; OPENMW_DS_BOTTOM=off exec "$BIN/openmw-ds" "$@" ;;
     --version) cat "$HERE/usr/share/games/openmw-ds/BUILD-INFO"; exit 0 ;;
-    --help|-h) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --install) shift; exec python3 "$BIN/openmw-ds-launch" --install "$HERE" "$@" ;;
+    --help|-h) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) exec "$BIN/openmw-ds" "$@" ;;
 esac

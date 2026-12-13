@@ -1,0 +1,576 @@
+#!/usr/bin/env python3
+"""OpenMW-DS launcher with updates and automatic rollback.
+
+This is what Steam (or a desktop shortcut) starts. It runs the installed OpenMW-DS version,
+and while you play it checks GitHub for a newer build of your channel and downloads it in the
+background. The next start tries the new version "on probation":
+
+  * your saves and OpenMW settings are backed up first;
+  * after the session it looks at how it went: the game must exit normally and the bottom
+    screen must have connected and received in-game data;
+  * a good session makes it the new known-good version; a bad one (crash, or the bottom screen
+    never getting data) puts the previous version back at once, restores your OpenMW settings
+    from the backup, remembers not to offer that build again, and says so on the bottom screen.
+
+Usage:
+  openmw-ds-launch [OpenMW arguments...]   play (the default)
+  openmw-ds-launch --status                what is installed, current and known-good
+  openmw-ds-launch --check                 look for an update now and download it
+  openmw-ds-launch --rollback              go back to the known-good version now
+  openmw-ds-launch --use ID                switch to an installed version (no probation)
+  openmw-ds-launch --channel stable|nightly
+  openmw-ds-launch --updates on|off        automatic update checks
+  openmw-ds-launch --install DIR           add an unpacked OpenMW-DS-<arch> folder as a version
+  openmw-ds-launch --launcher | --wizard   OpenMW's launcher / wizard of the current version
+
+Files: ~/.local/share/openmw-ds/ (versions/, backups/, state.json, launch.log) and
+~/.config/openmw-ds/updater.json (repo, channel, updates on/off).
+"""
+import hashlib
+import json
+import os
+import platform
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+import urllib.request
+
+HOME = os.path.expanduser("~")
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "openmw-ds")
+CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "openmw-ds")
+OPENMW_CONFIG = os.environ.get("OPENMW_CONFIG_DIR") or os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "openmw")
+OPENMW_DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "openmw")
+VERSIONS = os.path.join(DATA, "versions")
+BACKUPS = os.path.join(DATA, "backups")
+STATE_FILE = os.path.join(DATA, "state.json")
+SETTINGS_FILE = os.path.join(CONFIG_DIR, "updater.json")
+LOG_FILE = os.path.join(DATA, "launch.log")
+ARCH = platform.machine()
+ASSET = "OpenMW-DS-%s.tar.gz" % ARCH
+DEFAULT_SETTINGS = {
+    "repo": "RyzenWarrior/OpenMW-DS",
+    "channel": "stable",          # stable | nightly
+    "updates": True,
+    "check_every_hours": 6,
+    "keep_backups": 3,
+    "finish_download_seconds": 60,
+    "api": "https://api.github.com",
+}
+CHANNEL_TAG_PREFIX = {"stable": "linux-stable-", "nightly": "linux-nightly-"}
+
+
+def log(msg):
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + msg
+    print("openmw-ds-launch: " + msg, file=sys.stderr)
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(LOG_FILE, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def read_json(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, value):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".part"
+    with open(tmp, "w") as f:
+        json.dump(value, f, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def settings():
+    s = dict(DEFAULT_SETTINGS)
+    s.update(read_json(SETTINGS_FILE, {}))
+    return s
+
+
+def load_state():
+    st = read_json(STATE_FILE, {})
+    st.setdefault("current", None)
+    st.setdefault("good", None)
+    st.setdefault("probation", None)    # {"id", "previous", "backup", "runs"}
+    st.setdefault("bad", [])
+    st.setdefault("last_check", 0)
+    st.setdefault("pending", None)       # downloaded, not yet tried
+    return st
+
+
+def installed():
+    try:
+        return sorted(d for d in os.listdir(VERSIONS) if os.path.isfile(os.path.join(VERSIONS, d, "OpenMW-DS")))
+    except OSError:
+        return []
+
+
+def version_dir(vid):
+    return os.path.join(VERSIONS, vid)
+
+
+def notice(text):
+    """Shown on the bottom screen at the next start (Main.kt UpdaterNotice), and logged."""
+    log("notice: " + text)
+    try:
+        with open(os.path.join(DATA, "notice.txt"), "w") as f:
+            f.write(text + "\n")
+    except OSError:
+        pass
+    if shutil.which("notify-send") and os.environ.get("DISPLAY"):
+        subprocess.run(["notify-send", "OpenMW-DS", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---- GitHub releases --------------------------------------------------------------------------
+
+def http_json(url, timeout=10):
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                               "User-Agent": "openmw-ds-launch"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def newest_release(s, exclude):
+    """(tag, tarball url, sha256 url or None) of the newest build of the channel, or None."""
+    prefix = CHANNEL_TAG_PREFIX.get(s["channel"], CHANNEL_TAG_PREFIX["stable"])
+    releases = http_json("%s/repos/%s/releases?per_page=30" % (s["api"].rstrip("/"), s["repo"]))
+    for rel in sorted(releases, key=lambda r: r.get("published_at") or "", reverse=True):
+        tag = rel.get("tag_name", "")
+        if rel.get("draft") or not tag.startswith(prefix) or tag in exclude:
+            continue
+        assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
+        if ASSET in assets:
+            return tag, assets[ASSET], assets.get(ASSET + ".sha256")
+    return None
+
+
+def download(url, dest, stop=None, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": "openmw-ds-launch"})
+    h = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=timeout) as r, open(dest, "wb") as f:
+        while True:
+            if stop is not None and stop.is_set():
+                raise InterruptedError("stopped")
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def install_tarball(tarball, vid):
+    """Unpack a downloaded OpenMW-DS-<arch>.tar.gz as versions/<vid>."""
+    tmp = tempfile.mkdtemp(prefix=".unpack-", dir=VERSIONS)
+    try:
+        with tarfile.open(tarball) as t:
+            for m in t.getmembers():  # refuse anything that would land outside
+                p = os.path.normpath(m.name)
+                if p.startswith("..") or os.path.isabs(p):
+                    raise ValueError("unsafe path in archive: " + m.name)
+            if hasattr(tarfile, "data_filter"):
+                t.extractall(tmp, filter="tar")
+            else:
+                t.extractall(tmp)
+        top = [d for d in os.listdir(tmp) if os.path.isfile(os.path.join(tmp, d, "OpenMW-DS"))]
+        if len(top) != 1:
+            raise ValueError("not an OpenMW-DS bundle")
+        dest = version_dir(vid)
+        if os.path.exists(dest):
+            shutil.rmtree(dest)
+        os.rename(os.path.join(tmp, top[0]), dest)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def check_for_update(st, s, stop=None, force=False):
+    """Look for and download a newer build. Returns the new id or None. Never raises."""
+    if not force and (not s.get("updates", True) or time.time() - st.get("last_check", 0) < s["check_every_hours"] * 3600):
+        return None
+    try:
+        exclude = set(st["bad"]) | set(installed())
+        found = newest_release(s, exclude)
+        st["last_check"] = time.time()
+        if not found:
+            log("no newer %s build" % s["channel"])
+            return None
+        tag, url, sha_url = found
+        log("downloading %s" % tag)
+        os.makedirs(VERSIONS, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".download-", dir=VERSIONS)
+        os.close(fd)
+        try:
+            digest = download(url, tmp, stop)
+            if sha_url:
+                sha_tmp = tmp + ".sha256"
+                download(sha_url, sha_tmp, stop)
+                with open(sha_tmp) as f:
+                    want = f.read().split()[0].strip().lower()
+                os.unlink(sha_tmp)
+                if digest != want:
+                    raise ValueError("checksum mismatch for %s" % tag)
+            install_tarball(tmp, tag)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        st["pending"] = tag
+        log("%s downloaded; it will be tried at the next start" % tag)
+        return tag
+    except InterruptedError:
+        log("download stopped (game ended); will retry next time")
+    except Exception as e:  # offline, rate limits, bad archive: never in the player's way
+        log("update check failed: %s" % e)
+    return None
+
+
+# ---- backups ------------------------------------------------------------------------------------
+
+def backup(label, keep):
+    os.makedirs(BACKUPS, exist_ok=True)
+    name = os.path.join(BACKUPS, "%s-%s.tar.gz" % (time.strftime("%Y%m%d-%H%M%S"), label))
+    with tarfile.open(name, "w:gz") as t:
+        if os.path.isdir(OPENMW_CONFIG):
+            t.add(OPENMW_CONFIG, arcname="config")
+        saves = os.path.join(OPENMW_DATA, "saves")
+        if os.path.isdir(saves):
+            t.add(saves, arcname="saves")
+    old = sorted(f for f in os.listdir(BACKUPS) if f.endswith(".tar.gz"))
+    for f in old[:-keep] if keep > 0 else []:
+        os.unlink(os.path.join(BACKUPS, f))
+    log("backed up OpenMW settings and saves to %s" % name)
+    return name
+
+
+def restore_config(backup_file):
+    """Put back the OpenMW settings from before the update (saves are left alone, see notice)."""
+    if not backup_file or not os.path.isfile(backup_file):
+        return False
+    tmp = tempfile.mkdtemp(prefix=".restore-", dir=BACKUPS)
+    try:
+        with tarfile.open(backup_file) as t:
+            members = [m for m in t.getmembers() if m.name == "config" or m.name.startswith("config/")]
+            if hasattr(tarfile, "data_filter"):
+                t.extractall(tmp, members=members, filter="tar")
+            else:
+                t.extractall(tmp, members=members)
+        src = os.path.join(tmp, "config")
+        if os.path.isdir(src):
+            for name in os.listdir(src):
+                s_ = os.path.join(src, name)
+                d_ = os.path.join(OPENMW_CONFIG, name)
+                if os.path.isfile(s_):
+                    os.makedirs(OPENMW_CONFIG, exist_ok=True)
+                    shutil.copy2(s_, d_)
+        return True
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---- health -------------------------------------------------------------------------------------
+
+def health_file():
+    if os.environ.get("OPENMW_DS_HEALTH_FILE"):
+        return os.environ["OPENMW_DS_HEALTH_FILE"]
+    rt = os.environ.get("XDG_RUNTIME_DIR")
+    return os.path.join(rt, "openmw-ds-health.json") if rt else "/tmp/openmw-ds-health-%d.json" % os.getuid()
+
+
+def judge(exit_code, seconds, health):
+    """'good', 'bad' or 'unknown' for one session of a version on probation."""
+    crashed = exit_code is not None and exit_code != 0
+    ingame = "ingame" in health
+    if crashed:
+        return "bad", "the game exited with %s after %d s" % (describe_exit(exit_code), seconds)
+    if ingame:
+        return "good", "the game ran and the bottom screen got in-game data"
+    # Only when the bottom screen started: playing with OPENMW_DS_BOTTOM=off, or on a machine
+    # without a second screen, says nothing about the build.
+    if seconds >= 90 and "started" in health and "linked" not in health:
+        return "bad", "the bottom screen never connected to the game"
+    if seconds >= 90 and "live" in health and "ingame" not in health and "save" in health:
+        return "bad", "a save loaded but the bottom screen got no game data"
+    return "unknown", "too short to tell (%d s, bottom screen: %s)" % (seconds, ", ".join(sorted(health)) or "nothing")
+
+
+def describe_exit(code):
+    if code < 0:
+        try:
+            return "signal " + signal.Signals(-code).name
+        except ValueError:
+            return "signal %d" % -code
+    return "code %d" % code
+
+
+# ---- versions -----------------------------------------------------------------------------------
+
+def prune(st, keep_extra=1):
+    """Keep current, good, pending and probation-previous, plus the newest `keep_extra` others."""
+    keepers = {st.get("current"), st.get("good"), st.get("pending")}
+    if st.get("probation"):
+        keepers.add(st["probation"].get("previous"))
+    others = [v for v in installed() if v not in keepers]
+    others.sort(key=lambda v: os.path.getmtime(version_dir(v)), reverse=True)
+    for v in others[keep_extra:]:
+        shutil.rmtree(version_dir(v), ignore_errors=True)
+        log("removed old version %s" % v)
+
+
+def rollback(st, reason, s):
+    p = st.get("probation") or {}
+    bad = st.get("current")
+    previous = p.get("previous") or st.get("good")
+    if not previous or not os.path.isdir(version_dir(previous)):
+        log("cannot roll back %s: no earlier version is installed" % bad)
+        return False
+    if bad and bad not in st["bad"]:
+        st["bad"].append(bad)
+    st["current"] = previous
+    st["good"] = previous
+    st["probation"] = None
+    restored = restore_config(p.get("backup"))
+    msg = "Update %s was rolled back (%s). Back on %s." % (bad, reason, previous)
+    if restored:
+        msg += " OpenMW settings restored; saves from before the update are in %s." % p.get("backup")
+    notice(msg)
+    return True
+
+
+def start_pending(st, s):
+    """Make a downloaded build current, on probation, after backing up."""
+    vid = st.get("pending")
+    st["pending"] = None
+    if not vid or not os.path.isdir(version_dir(vid)) or vid in st["bad"]:
+        return
+    b = backup("before-" + vid, s.get("keep_backups", 3))
+    st["probation"] = {"id": vid, "previous": st.get("current"), "backup": b, "runs": 0}
+    st["current"] = vid
+    log("trying %s (on probation; %s is kept to fall back to)" % (vid, st["probation"]["previous"]))
+
+
+def run_version(vid, args, background=None):
+    """Run a version's OpenMW-DS script; returns (exit code, seconds, health)."""
+    exe = os.path.join(version_dir(vid), "OpenMW-DS")
+    hf = health_file()
+    try:
+        os.unlink(hf)
+    except OSError:
+        pass
+    env = dict(os.environ)
+    env["OPENMW_DS_HEALTH_FILE"] = hf
+    env["OPENMW_DS_VERSION_ID"] = vid
+    t0 = time.time()
+    proc = subprocess.Popen([exe] + args, env=env)
+    if background:
+        background.start()
+    try:
+        code = proc.wait()
+    except KeyboardInterrupt:
+        proc.send_signal(signal.SIGINT)
+        code = proc.wait()
+    health = read_json(hf, {})
+    health.pop("pid", None)
+    health.pop("version", None)
+    health.pop("protocol", None)
+    return code, int(time.time() - t0), health
+
+
+def cmd_play(args, s):
+    st = load_state()
+    if st.get("pending"):
+        start_pending(st, s)
+        write_json(STATE_FILE, st)
+    vid = st.get("current")
+    if not vid or not os.path.isdir(version_dir(vid)):
+        avail = installed()
+        if not avail:
+            log("no OpenMW-DS version installed; run: openmw-ds-launch --install <unpacked OpenMW-DS folder>")
+            return 1
+        vid = avail[-1]
+        st["current"] = st["good"] = vid
+        write_json(STATE_FILE, st)
+
+    stop = threading.Event()
+    bg_state = {"st": dict(st)}
+
+    def updater():
+        new = check_for_update(bg_state["st"], s, stop)
+        bg_state["found"] = new
+
+    bg = threading.Thread(target=updater, daemon=True)
+    log("starting %s%s" % (vid, " (on probation)" if st.get("probation") else ""))
+    code, seconds, health = run_version(vid, args, background=bg)
+    # A download still going when the game ends gets a little longer to finish (Steam shows the
+    # game as running until we exit), then it is dropped and tried again next time.
+    bg.join(timeout=s.get("finish_download_seconds", 60))
+    stop.set()
+    bg.join(timeout=5)
+
+    st = load_state()
+    st["last_check"] = bg_state["st"].get("last_check", st["last_check"])
+    if bg_state.get("found"):
+        st["pending"] = bg_state["found"]
+    p = st.get("probation")
+    if p and p.get("id") == vid:
+        verdict, why = judge(code, seconds, health)
+        p["runs"] = p.get("runs", 0) + 1
+        log("session of %s: %s (%s)" % (vid, verdict, why))
+        if verdict == "good":
+            st["good"] = vid
+            st["probation"] = None
+            notice("Update %s is working; it is now the version OpenMW-DS falls back to." % vid)
+        elif verdict == "bad":
+            rollback(st, why, s)
+        elif p["runs"] >= 5:
+            log("five sessions without a verdict; keeping %s" % vid)
+            st["good"] = vid
+            st["probation"] = None
+    else:
+        log("session of %s ended: %s after %d s" % (vid, describe_exit(code), seconds))
+    prune(st)
+    write_json(STATE_FILE, st)
+    return code if code >= 0 else 128 - code
+
+
+def add_app_entry(launcher, version_folder):
+    """An "OpenMW-DS" entry in the app menu, so Desktop Mode's "Add to Steam" can find it."""
+    apps = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "applications")
+    icon = os.path.join(DATA, "openmw-ds.png")
+    try:
+        src_icon = os.path.join(version_folder, "openmw-ds.png")
+        if os.path.isfile(src_icon):
+            shutil.copy2(src_icon, icon)
+        os.makedirs(apps, exist_ok=True)
+        with open(os.path.join(apps, "openmw-ds.desktop"), "w") as f:
+            f.write("[Desktop Entry]\nType=Application\nName=OpenMW-DS\n"
+                    "Comment=Morrowind on OpenMW with the dual-screen companion\n"
+                    "Exec=%s\nIcon=%s\nCategories=Game;RolePlaying;\nTerminal=false\n" % (launcher, icon))
+            f.write("Actions=Launcher;\n\n[Desktop Action Launcher]\nName=OpenMW Launcher (setup and mods)\n"
+                    "Exec=%s --launcher\n" % launcher)
+    except OSError as e:
+        log("could not add the app menu entry: %s" % e)
+
+
+def cmd_status(s):
+    st = load_state()
+    print("channel:   %s (%s, updates %s)" % (s["channel"], s["repo"], "on" if s.get("updates", True) else "off"))
+    print("current:   %s" % st.get("current"))
+    print("good:      %s" % st.get("good"))
+    if st.get("probation"):
+        print("probation: %s (falls back to %s; backup %s)" % (
+            st["probation"]["id"], st["probation"].get("previous"), st["probation"].get("backup")))
+    print("pending:   %s" % st.get("pending"))
+    print("installed: %s" % (", ".join(installed()) or "none"))
+    if st["bad"]:
+        print("skipped:   %s" % ", ".join(st["bad"]))
+    return 0
+
+
+def main(argv):
+    s = settings()
+    if not argv or not argv[0].startswith("--") or argv[0] in ("--skip-menu", "--load-savegame", "--new-game"):
+        return cmd_play(argv, s)
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "--status":
+        return cmd_status(s)
+    if cmd == "--check":
+        st = load_state()
+        new = check_for_update(st, s, force=True)
+        if new:
+            st["pending"] = new
+        write_json(STATE_FILE, st)
+        print(new or "no update")
+        return 0
+    if cmd == "--rollback":
+        st = load_state()
+        if st.get("probation"):
+            ok = rollback(st, "asked for", s)
+        else:
+            prev = [v for v in installed() if v != st.get("current")]
+            ok = bool(prev)
+            if ok:
+                bad = st["current"]
+                st["bad"].append(bad)
+                st["current"] = st["good"] = prev[-1]
+                notice("Went back from %s to %s." % (bad, prev[-1]))
+        write_json(STATE_FILE, st)
+        return 0 if ok else 1
+    if cmd == "--use" and rest:
+        st = load_state()
+        if rest[0] not in installed():
+            print("not installed: %s" % rest[0], file=sys.stderr)
+            return 1
+        st["current"] = st["good"] = rest[0]
+        st["probation"] = None
+        if rest[0] in st["bad"]:
+            st["bad"].remove(rest[0])
+        write_json(STATE_FILE, st)
+        return 0
+    if cmd == "--channel" and rest and rest[0] in CHANNEL_TAG_PREFIX:
+        u = read_json(SETTINGS_FILE, {})
+        u["channel"] = rest[0]
+        write_json(SETTINGS_FILE, u)
+        st = load_state()
+        st["last_check"] = 0
+        write_json(STATE_FILE, st)
+        return 0
+    if cmd == "--updates" and rest and rest[0] in ("on", "off"):
+        u = read_json(SETTINGS_FILE, {})
+        u["updates"] = rest[0] == "on"
+        write_json(SETTINGS_FILE, u)
+        return 0
+    if cmd == "--install" and rest:
+        src = os.path.abspath(rest[0])
+        if not os.path.isfile(os.path.join(src, "OpenMW-DS")):
+            print("%s is not an unpacked OpenMW-DS folder" % src, file=sys.stderr)
+            return 1
+        info = {}
+        try:
+            with open(os.path.join(src, "usr/share/games/openmw-ds/BUILD-INFO")) as f:
+                info = dict(l.strip().split("=", 1) for l in f if "=" in l)
+        except OSError:
+            pass
+        vid = rest[1] if len(rest) > 1 else info.get("release") or "local-" + time.strftime("%Y%m%d-%H%M%S")
+        os.makedirs(VERSIONS, exist_ok=True)
+        dest = version_dir(vid)
+        if os.path.exists(dest):
+            shutil.rmtree(dest)
+        shutil.copytree(src, dest, symlinks=True)
+        st = load_state()
+        if not st.get("current"):
+            st["current"] = st["good"] = vid
+        else:
+            st["pending"] = vid
+        write_json(STATE_FILE, st)
+        me = os.path.join(DATA, "openmw-ds-launch")
+        if os.path.abspath(__file__) != me:
+            shutil.copy2(os.path.abspath(__file__), me)
+            os.chmod(me, 0o755)
+        add_app_entry(me, dest)
+        print("installed %s; start the game with: %s" % (vid, me))
+        return 0
+    if cmd in ("--launcher", "--wizard", "--game-only", "--bottom", "--probe", "--version"):
+        st = load_state()
+        vid = st.get("current") or (installed() or [None])[-1]
+        if not vid:
+            print("no version installed", file=sys.stderr)
+            return 1
+        return subprocess.call([os.path.join(version_dir(vid), "OpenMW-DS"), cmd] + rest)
+    if cmd in ("--help", "-h"):
+        print(__doc__)
+        return 0
+    return cmd_play(argv, s)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

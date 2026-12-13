@@ -21,12 +21,27 @@ on:
         description: 'OpenMW tag, branch or commit (empty = the one the Android release uses; e.g. openmw-0.51.0 or master)'
         required: false
         default: ''
+      companion:
+        description: 'Companion code: fork (this branch) or upstream (Josh-Daniels/OpenMW-DS main)'
+        required: false
+        default: 'fork'
+  workflow_call:
+    inputs:
+      openmw_ref:
+        type: string
+        default: ''
+      companion:
+        type: string
+        default: 'fork'
+      release_id:
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: openmw-ds-linux-${{ github.ref }}-${{ inputs.openmw_ref || 'pinned' }}
+  group: openmw-ds-linux-${{ github.ref }}-${{ inputs.openmw_ref || 'pinned' }}-${{ inputs.companion || 'fork' }}
   cancel-in-progress: true
 
 jobs:
@@ -36,6 +51,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      - name: Use Josh's newest companion code
+        if: inputs.companion == 'upstream'
+        run: linux/ci-use-upstream.sh
 
       - uses: actions/setup-java@v5
         with:
@@ -63,7 +82,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: bottom-dist
+          name: bottom-dist-${{ inputs.release_id || 'dev' }}
           path: bottom-dist.tar
           retention-days: 3
           if-no-files-found: error
@@ -76,9 +95,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Use Josh's newest companion code
+        if: inputs.companion == 'upstream'
+        run: linux/ci-use-upstream.sh
+
       - uses: actions/download-artifact@v4
         with:
-          name: bottom-dist
+          name: bottom-dist-${{ inputs.release_id || 'dev' }}
 
       - name: Unpack the bottom-screen app
         run: mkdir -p bottom && tar -C bottom -xf bottom-dist.tar && ls bottom/openmw-ds-bottom/bin
@@ -104,7 +127,7 @@ jobs:
         run: |
           export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=2G
           ccache -z || true
-          linux/ci-step.sh "Build" linux/build.sh --out "$PWD/linux/out" --bottom-dist "$PWD/bottom/openmw-ds-bottom" ${{ inputs.openmw_ref && format('--openmw-ref {0}', inputs.openmw_ref) || '' }}
+          linux/ci-step.sh "Build" linux/build.sh --out "$PWD/linux/out" --bottom-dist "$PWD/bottom/openmw-ds-bottom" ${{ inputs.release_id && format('--release-id {0}', inputs.release_id) || '' }} ${{ inputs.openmw_ref && format('--openmw-ref {0}', inputs.openmw_ref) || '' }}
           ccache -s || true
 
       - name: Check the game binary
@@ -120,6 +143,9 @@ jobs:
       - name: Self-contained bundle
         run: linux/ci-step.sh "Bundle" linux/bundle/make-bundle.sh --stage linux/out/stage --out linux/out/bundle
 
+      - name: Test the updater
+        run: linux/ci-step.sh "Updater tests" python3 linux/updater/test_launch.py
+
       - name: Test the bundle on Fedora
         run: |
           linux/ci-step.sh "Bundle on Fedora" docker run --rm \
@@ -128,12 +154,12 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: openmw-ds-linux-arm64
+          name: openmw-ds-linux-arm64-${{ inputs.release_id || 'dev' }}
           path: linux/out/openmw-ds-linux-*.tar.gz
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenMW-DS-aarch64
+          name: OpenMW-DS-aarch64-${{ inputs.release_id || 'dev' }}
           path: linux/out/bundle/OpenMW-DS-aarch64.tar.gz
           if-no-files-found: error
