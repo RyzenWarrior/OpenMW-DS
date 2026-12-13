@@ -30,6 +30,9 @@ fail() {
   echo "FAIL: $*" >&2
   [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::error title=smoke test::$* / $(grep '^TOP ' "$T/game.out" 2>/dev/null | tr '\n' ' ')"
   report_exceptions || true
+  if [[ -n "${GITHUB_ACTIONS:-}" && -f "$T/app.log" ]]; then
+    echo "::error title=smoke test log::$(grep -vE '^D/|^\s+at |exportIconToPng' "$T/app.log" | head -45 | cut -c1-200 | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+  fi
   tail -40 "$T/app.log" >&2 || true
   exit 1
 }
