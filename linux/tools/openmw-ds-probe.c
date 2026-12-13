@@ -7,6 +7,7 @@
  *   openmw-ds-probe call NAME [ARG...] call one, e.g.  call setCompanionDsMap Z1
  *                                      args: Z0/Z1 boolean, I<n> int, F<x> float, S<text>
  *   openmw-ds-probe cmd "CMP:journal"  send a companion command (sendCompanionCommand)
+ *   openmw-ds-probe key 68             press and release a key (Android key code; 68 = ` console)
  *
  * Socket: $OPENMW_DS_SOCKET, else $XDG_RUNTIME_DIR/openmw-ds.sock, else
  * /tmp/openmw-ds-<uid>.sock - the same rule the game uses. Format: linux/PROTOCOL.md.
@@ -230,6 +231,23 @@ int main(int argc, char** argv) {
     if (argc >= 3 && !strcmp(argv[1], "cmd")) {
         char* a[1]; char s[4096]; snprintf(s, sizeof s, "S%s", argv[2]); a[0] = s;
         do_call("sendCompanionCommand", 1, a); return 0;
+    }
+    if (argc >= 3 && !strcmp(argv[1], "key")) {
+        const int code = atoi(argv[2]);
+        for (int down = 1; down >= 0; --down) {
+            buf w = { 0 };
+            put_u8(&w, (uint8_t)down);
+            put_u32(&w, (uint32_t)code);
+            send_frame('K', &w);
+            free(w.b);
+        }
+        /* 'K' has no reply; a ping round trip shows the game has read it. */
+        buf p = { 0 };
+        put_str(&p, "key");
+        send_frame('P', &p);
+        free(p.b);
+        puts("ok");
+        return 0;
     }
     if (argc >= 3 && !strcmp(argv[1], "--summary")) { listen_loop(atoi(argv[2])); return 0; }
     if (argc >= 2) { fprintf(stderr, "see the comment at the top of openmw-ds-probe.c for usage\n"); return 2; }

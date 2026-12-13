@@ -37,6 +37,11 @@ namespace OpenMWDS
         const char* signature; // e.g. "(Z)V"
     };
 
+    // A key press from the bottom screen ('K' frame): the Android key code the companion passed to
+    // SDLActivity.onNativeKeyDown/Up. Called on the connection's I/O thread.
+    using KeyHandler = void (*)(bool down, int32_t androidKeyCode);
+    void setKeyHandler(KeyHandler handler);
+
     // Generated from androidmain.cpp by linux/tools/gen_jni_table.py.
     const std::vector<NativeInfo>& nativeTable();
     bool invokeNative(JNIEnv* env, const std::string& name, const std::vector<NativeArg>& args, NativeResult& result);

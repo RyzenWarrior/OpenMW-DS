@@ -1,0 +1,34 @@
+#!/bin/sh
+# OpenMW-DS: OpenMW plus the bottom-screen companion. Starts the bottom screen, then the game;
+# the bottom screen closes itself when the game exits. Morrowind data, mods and settings come
+# from your normal OpenMW configuration.
+#
+#   OPENMW_DS_BOTTOM=off      game only (no bottom screen)
+#   OPENMW_DS_BOTTOM=window   bottom screen as a normal window, even on ArmadaOS
+#   OPENMW_DS_BOTTOM_LOG=...  bottom screen log (default /tmp/openmw-ds-bottom-<uid>.log)
+HERE=$(dirname "$(readlink -f "$0")")
+COMPANION="$HERE/../share/games/openmw-ds/companion"
+BOTTOM="$HERE/openmw-ds-bottom"
+ARMADA_RUN_BOTTOM=/usr/bin/armada-run-bottom
+
+# The game keeps getting controller input while a tap on the bottom screen has focus.
+export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
+
+mode=${OPENMW_DS_BOTTOM:-auto}
+if [ "$mode" != off ] && [ -x "$BOTTOM" ]; then
+    log=${OPENMW_DS_BOTTOM_LOG:-/tmp/openmw-ds-bottom-$(id -u).log}
+    export OPENMW_DS_EXIT_WITH_GAME=1
+    # This script becomes the game (exec below), so its pid is the game's.
+    export OPENMW_DS_GAME_PID=$$
+    if [ "$mode" != window ] && [ -x "$ARMADA_RUN_BOTTOM" ]; then
+        # ArmadaOS Game Mode: only programs started through armada-run-bottom can draw on the
+        # bottom screen (its own Xwayland display). Same route as Eden Duo, Peanuts Native and
+        # dusklight-bottom.
+        OPENMW_DS_BOTTOM_MODE=armada "$ARMADA_RUN_BOTTOM" -- "$BOTTOM" >"$log" 2>&1 &
+    else
+        "$BOTTOM" >"$log" 2>&1 &
+    fi
+    echo "openmw-ds: bottom screen starting (log: $log)" >&2
+fi
+
+exec "$HERE/openmw" --data="$COMPANION" --content=companion.omwscripts "$@"

@@ -8,7 +8,7 @@
 #   - the hello and the generated native list
 #   - data sent before the bottom screen connects is replayed (latest image per segment)
 #   - lines and images from two threads at once
-#   - settings, getters (string, int array), commands, mixed-type arguments
+#   - settings, getters (string, int array), commands, mixed-type arguments, key presses
 #   - wrong calls are refused
 #   - the game exits cleanly with the bottom screen still connected
 set -euo pipefail
@@ -49,6 +49,7 @@ grep -q 'onHudVisibilityChanged' "$T/stream" || fail "boolean callback missing"
 [[ "$("$P" call drainCompanionHaptics 2>/dev/null)" == "1 2 3" ]] || fail "int-array getter"
 [[ "$("$P" cmd "CMP:equip iron dagger" 2>/dev/null)" == ok ]] || fail "command"
 [[ "$("$P" call setCompanionGyro I2 F1.5 Z1 Z0 2>/dev/null)" == ok ]] || fail "mixed-type call"
+[[ "$("$P" key 68 2>/dev/null)" == ok ]] || fail "key"
 "$P" call setCompanionDsMap I5 >/dev/null 2>&1 && fail "a mistyped call was accepted"
 "$P" call noSuchThing >/dev/null 2>&1 && fail "an unknown call was accepted"
 
@@ -59,5 +60,6 @@ grep -q '^exit=0$' "$T/game.out" || fail "the game did not exit cleanly: $(cat "
 grep -q 'dsMap=1' "$T/game.out" || fail "the setting did not reach the game"
 grep -q '\[CMP:equip iron dagger\]' "$T/game.out" || fail "the command did not reach the game"
 grep -q 'gyro mode=2 sens=1.50 ix=1 iy=0' "$T/game.err" || fail "mixed-type arguments arrived wrong"
+grep -q 'key down=1 code=68' "$T/game.err" && grep -q 'key down=0 code=68' "$T/game.err" || fail "the key did not reach the game"
 if grep -qE 'AddressSanitizer|LeakSanitizer|runtime error' "$T/game.err"; then fail "sanitizer report"; fi
 echo "linux/tests/run.sh: bottom-screen connection OK"

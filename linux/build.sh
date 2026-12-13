@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # OpenMW-DS for Linux: build OpenMW with the bottom-screen companion.
 #
-#   linux/build.sh [--openmw-ref REF] [--out DIR] [--jobs N]
+#   linux/build.sh [--openmw-ref REF] [--out DIR] [--jobs N] [--bottom-dist DIR]
 #
 # REF is any OpenMW tag, branch or commit (default: the commit the Android release is
 # pinned to, read from app/src/main/cpp/openmw/CMakeLists.txt). Examples:
@@ -9,7 +9,9 @@
 #   --openmw-ref master            OpenMW's development branch
 #
 # Result: DIR/openmw-ds-linux-<arch>.tar.gz with the game, launcher and wizard, the
-# companion's Lua scripts, and an `openmw-ds` start script.
+# companion's Lua scripts, and an `openmw-ds` start script. With --bottom-dist (the output of
+# `gradle createDistributable` in linux/companion-desktop, see the workflow), the bottom-screen
+# app is packaged too and `openmw-ds` starts it.
 #
 # Dependencies: Ubuntu 24.04 packages, see linux/ubuntu-deps.txt. MyGUI 3.4.3 (newer than
 # Ubuntu's) and RecastNavigation (Ubuntu's has no CMake files) are downloaded and built by
@@ -21,11 +23,13 @@ ROOT=$(cd "$HERE/.." && pwd)
 OUT="$ROOT/linux/out"
 JOBS=$(nproc)
 REF=""
+BOTTOM_DIST=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --openmw-ref) REF=$2; shift 2 ;;
     --out) OUT=$2; shift 2 ;;
     --jobs) JOBS=$2; shift 2 ;;
+    --bottom-dist) BOTTOM_DIST=$2; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -93,21 +97,23 @@ DESTDIR="$STAGE" cmake --install "$BUILD" >/dev/null
 DATA="$STAGE/usr/share/games/openmw-ds"
 mkdir -p "$DATA"
 cp -r "$ROOT/app/src/main/assets/companion" "$DATA/companion"
-cat > "$STAGE/usr/bin/openmw-ds" <<'EOF'
-#!/bin/sh
-# OpenMW-DS: OpenMW plus the bottom-screen companion's Lua scripts. Everything else
-# (Morrowind data, mods, settings) comes from your normal OpenMW configuration.
-HERE=$(dirname "$(readlink -f "$0")")
-COMPANION="$HERE/../share/games/openmw-ds/companion"
-exec "$HERE/openmw" --data="$COMPANION" --content=companion.omwscripts "$@"
-EOF
-chmod +x "$STAGE/usr/bin/openmw-ds"
+install -m 755 "$HERE/launchers/openmw-ds" "$STAGE/usr/bin/openmw-ds"
+cc -std=c11 -O2 -Wall "$HERE/tools/openmw-ds-claim.c" -ldl -o "$STAGE/usr/bin/openmw-ds-claim"
+if [[ -n "$BOTTOM_DIST" ]]; then
+  [[ -x "$BOTTOM_DIST/bin/openmw-ds-bottom" ]] || { echo "build: $BOTTOM_DIST is not the bottom-screen app" >&2; exit 1; }
+  mkdir -p "$STAGE/usr/lib"
+  cp -a "$BOTTOM_DIST" "$STAGE/usr/lib/openmw-ds-bottom"
+  install -m 755 "$HERE/launchers/openmw-ds-bottom" "$STAGE/usr/bin/openmw-ds-bottom"
+else
+  echo "build: no --bottom-dist, so the package has no bottom-screen app (game + protocol only)"
+fi
 cc -std=c11 -O2 -Wall "$HERE/tools/openmw-ds-probe.c" -o "$STAGE/usr/bin/openmw-ds-probe"
 DS_COMMIT=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 cat > "$DATA/BUILD-INFO" <<EOF
 openmw_ref=$REF
 openmw_commit=$OPENMW_COMMIT
 openmw_ds_commit=$DS_COMMIT
+bottom_screen=$([[ -n "$BOTTOM_DIST" ]] && echo yes || echo no)
 arch=$ARCH
 built=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF

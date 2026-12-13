@@ -406,6 +406,7 @@ namespace
 
     JNIEnv g_env;
     JavaVM g_vm;
+    std::atomic<OpenMWDS::KeyHandler> g_keyHandler{ nullptr };
 
     void Link::onClientFrame(uint8_t type, Reader& r)
     {
@@ -475,6 +476,18 @@ namespace
                     if (mClient >= 0)
                         sendNow(makeFrame('R', w.b), false);
                 }
+                break;
+            }
+            case 'K': // key: u8 down, i32 Android key code (SDLActivity.onNativeKeyDown/Up on Android)
+            {
+                const bool down = r.u8() != 0;
+                const int32_t code = r.i32();
+                if (!r.ok)
+                    break;
+                if (auto handler = g_keyHandler.load())
+                    handler(down, code);
+                else
+                    Log(Debug::Warning) << "OpenMW-DS: bottom screen pressed key " << code << " but no key handler is installed";
                 break;
             }
             case 'P': // ping: echo the payload back as 'p'
@@ -778,6 +791,11 @@ jint _JavaVM::GetEnv(void** env, jint)
 {
     *env = &g_env;
     return JNI_OK;
+}
+
+void OpenMWDS::setKeyHandler(KeyHandler handler)
+{
+    g_keyHandler.store(handler);
 }
 
 extern "C" void companionLinuxStart()

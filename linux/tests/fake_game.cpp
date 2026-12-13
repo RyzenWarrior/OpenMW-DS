@@ -7,7 +7,7 @@
 #include <string>
 #include <thread>
 #include <vector>
-extern "C" void companionLinuxStart();
+#include "companion_linux.hpp"
 void emitLine(const char*);
 void emitTexture(int, int, int, int);
 void emitHud(bool);
@@ -15,9 +15,16 @@ extern std::atomic<bool> g_dsMap;
 extern std::mutex g_cmdMutex;
 extern std::vector<std::string> g_cmds;
 
+// Stands in for linux/src/companion_keys.cpp (which needs SDL).
+static void onKey(bool down, int32_t code)
+{
+    std::fprintf(stderr, "key down=%d code=%d\n", down ? 1 : 0, static_cast<int>(code));
+}
+
 int main(int argc, char** argv)
 {
     const int seconds = argc > 1 ? std::atoi(argv[1]) : 6;
+    OpenMWDS::setKeyHandler(&onKey);
     companionLinuxStart();
     // Before anyone connects: these must be replayed to the bottom screen when it does.
     emitLine("COMPANION_SAVE_ID:early-save");

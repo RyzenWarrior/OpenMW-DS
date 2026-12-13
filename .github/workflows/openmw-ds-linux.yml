@@ -1,8 +1,9 @@
 name: OpenMW-DS Linux
 
-# Builds OpenMW with the bottom-screen companion for ARM64 Linux (AYN Thor on ArmadaOS).
-# Runs on pushes that touch the Linux build or the companion's engine side, and by hand from
-# the Actions tab, where you can pick another OpenMW version.
+# Builds OpenMW with the bottom-screen companion for ARM64 Linux (AYN Thor on ArmadaOS): first
+# the bottom-screen app (Josh's companion UI on Compose for Desktop), then the game, packaged
+# together. Runs on pushes that touch the Linux build or the companion, and by hand from the
+# Actions tab, where you can pick another OpenMW version.
 
 on:
   push:
@@ -10,6 +11,9 @@ on:
       - 'linux/**'
       - 'app/src/main/cpp/openmw/**'
       - 'app/src/main/assets/companion/**'
+      - 'app/src/main/java/org/openmw/companion/**'
+      - 'app/src/main/java/org/openmw/ui/theme/GameFont.kt'
+      - 'app/src/main/java/org/openmw/ui/page/mod/LoadOrder.kt'
       - '.github/workflows/openmw-ds-linux.yml'
   workflow_dispatch:
     inputs:
@@ -26,12 +30,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  bottom:
+    name: Bottom screen app (ARM64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the bottom-screen app
+        run: linux/ci-step.sh "Bottom screen" ./gradlew -p linux/companion-desktop --no-daemon --stacktrace createDistributable
+
+      - name: Check it starts
+        run: |
+          D=linux/companion-desktop/build/compose/binaries/main/app/openmw-ds-bottom
+          ls -la "$D" "$D/bin"
+          du -sh "$D"
+          linux/ci-step.sh "Bottom screen --version" "$D/bin/openmw-ds-bottom" --version
+          tar -C "$(dirname "$D")" -cf bottom-dist.tar openmw-ds-bottom
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bottom-dist
+          path: bottom-dist.tar
+          retention-days: 3
+          if-no-files-found: error
+
   build:
     name: Build (ARM64, OpenMW ${{ inputs.openmw_ref || 'pinned' }})
+    needs: bottom
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bottom-dist
+
+      - name: Unpack the bottom-screen app
+        run: mkdir -p bottom && tar -C bottom -xf bottom-dist.tar && ls bottom/openmw-ds-bottom/bin
 
       - name: Install dependencies
         run: |
@@ -54,7 +98,7 @@ jobs:
         run: |
           export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=2G
           ccache -z || true
-          linux/ci-step.sh "Build" linux/build.sh --out "$PWD/linux/out" ${{ inputs.openmw_ref && format('--openmw-ref {0}', inputs.openmw_ref) || '' }}
+          linux/ci-step.sh "Build" linux/build.sh --out "$PWD/linux/out" --bottom-dist "$PWD/bottom/openmw-ds-bottom" ${{ inputs.openmw_ref && format('--openmw-ref {0}', inputs.openmw_ref) || '' }}
           ccache -s || true
 
       - name: Check the game binary
@@ -64,6 +108,7 @@ jobs:
           nm -C $B/openmw | grep -q companionLinuxStart || { echo "companion missing from the game"; exit 1; }
           $B/openmw --version
           ls -la $B
+          $B/openmw-ds-bottom --version
           cat linux/out/stage/usr/share/games/openmw-ds/BUILD-INFO
 
       - uses: actions/upload-artifact@v4
