@@ -1,0 +1,28 @@
+#!/bin/sh
+# OpenMW-DS: start here (the game with the bottom screen, or one of the tools below).
+#
+#   OpenMW-DS                 the game with the bottom screen (what Steam should run)
+#   OpenMW-DS --launcher      OpenMW's launcher (first-time setup: Morrowind data, mods)
+#   OpenMW-DS --wizard        OpenMW's install wizard
+#   OpenMW-DS --game-only     the game without the bottom screen
+#   OpenMW-DS --bottom        only the bottom screen (connects to a running game)
+#   OpenMW-DS --probe ...     openmw-ds-probe (see linux/PROTOCOL.md)
+#   OpenMW-DS --version       what this build is
+# Anything else is passed to OpenMW (e.g. --skip-menu --load-savegame=...).
+HERE=$(dirname "$(readlink -f "$0")")
+export OPENMW_DS_APPDIR="$HERE"
+# OpenMW loads image/font plugins at run time; they are bundled under usr/lib/osgPlugins-*.
+export OSG_LIBRARY_PATH="$HERE/usr/lib"
+BIN="$HERE/usr/bin"
+
+case "${1:-}" in
+    --launcher) shift; exec "$BIN/openmw-launcher" "$@" ;;
+    --wizard) shift; exec "$BIN/openmw-wizard" "$@" ;;
+    --iniimporter) shift; exec "$BIN/openmw-iniimporter" "$@" ;;
+    --bottom) shift; exec "$BIN/openmw-ds-bottom" "$@" ;;
+    --probe) shift; exec "$BIN/openmw-ds-probe" "$@" ;;
+    --game-only) shift; OPENMW_DS_BOTTOM=off exec "$BIN/openmw-ds" "$@" ;;
+    --version) cat "$HERE/usr/share/games/openmw-ds/BUILD-INFO"; exit 0 ;;
+    --help|-h) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) exec "$BIN/openmw-ds" "$@" ;;
+esac

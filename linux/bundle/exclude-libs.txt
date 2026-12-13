@@ -1,0 +1,92 @@
+# Libraries make-bundle.sh does NOT copy: every Linux desktop has them, and they must be the
+# machine's own (the C library, the C++ runtime that GPU drivers also use, the graphics driver
+# stack, the display and sound servers' client libraries). Shell patterns on the soname.
+
+# glibc
+ld-linux*
+libc.so.*
+libm.so.*
+libmvec.so.*
+libdl.so.*
+libpthread.so.*
+librt.so.*
+libresolv.so.*
+libutil.so.*
+libanl.so.*
+libnsl.so.*
+libnss_*
+libthread_db.so.*
+libBrokenLocale.so.*
+# C/C++ runtime (the machine's is newer, and its GPU driver needs it)
+libstdc++.so.*
+libgcc_s.so.*
+libatomic.so.*
+# graphics driver stack
+libGL.so.*
+libGLX.so.*
+libGLX_*
+libEGL.so.*
+libEGL_*
+libGLESv*
+libGLdispatch.so.*
+libOpenGL.so.*
+libglapi.so.*
+libgbm.so.*
+libdrm.so.*
+libdrm_*
+libvulkan.so.*
+libOpenCL.so.*
+libva.so.*
+libva-*
+libvdpau.so.*
+# display servers
+libX11.so.*
+libX11-xcb.so.*
+libxcb.so.*
+libxcb-*
+libXau.so.*
+libXdmcp.so.*
+libXext.so.*
+libXrender.so.*
+libXfixes.so.*
+libXi.so.*
+libXrandr.so.*
+libXcursor.so.*
+libXinerama.so.*
+libXss.so.*
+libXxf86vm.so.*
+libxshmfence.so.*
+libxkbcommon.so.*
+libxkbcommon-x11.so.*
+libwayland-*
+libdecor-0.so.*
+libICE.so.*
+libSM.so.*
+# sound
+libasound.so.*
+libpulse.so.*
+libpulse-simple.so.*
+libjack.so.*
+libpipewire-*
+# system services and core libraries that are always there and tied to the system
+libdbus-1.so.*
+libsystemd.so.*
+libudev.so.*
+libz.so.*
+libexpat.so.*
+libfontconfig.so.*
+libfreetype.so.*
+libuuid.so.*
+libblkid.so.*
+libmount.so.*
+libselinux.so.*
+libcap.so.*
+libgpg-error.so.*
+libgcrypt.so.*
+libcom_err.so.*
+libkeyutils.so.*
+libkrb5.so.*
+libkrb5support.so.*
+libk5crypto.so.*
+libgssapi_krb5.so.*
+libapparmor.so.*

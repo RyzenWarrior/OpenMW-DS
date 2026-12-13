@@ -6,3 +6,4 @@ libsdl2-dev libopenal-dev libunshield-dev libtinyxml-dev libbullet-dev liblz4-de
 libpng-dev libjpeg-dev libfreetype-dev libluajit-5.1-dev libsqlite3-dev libicu-dev libyaml-cpp-dev
 libopenscenegraph-dev libcollada-dom-dev
 qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-svg-dev
+patchelf file

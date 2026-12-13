@@ -117,8 +117,23 @@ jobs:
           $B/openmw-ds-bottom --version
           cat linux/out/stage/usr/share/games/openmw-ds/BUILD-INFO
 
+      - name: Self-contained bundle
+        run: linux/ci-step.sh "Bundle" linux/bundle/make-bundle.sh --stage linux/out/stage --out linux/out/bundle
+
+      - name: Test the bundle on Fedora
+        run: |
+          linux/ci-step.sh "Bundle on Fedora" docker run --rm \
+            -v "$PWD/linux/bundle:/t:ro" -v "$PWD/linux/out/bundle:/b:ro" \
+            fedora:latest sh /t/test-in-container.sh /b/OpenMW-DS-aarch64.tar.gz
+
       - uses: actions/upload-artifact@v4
         with:
           name: openmw-ds-linux-arm64
           path: linux/out/openmw-ds-linux-*.tar.gz
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenMW-DS-aarch64
+          path: linux/out/bundle/OpenMW-DS-aarch64.tar.gz
           if-no-files-found: error
