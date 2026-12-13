@@ -1,0 +1,16 @@
+# Patches from app/src/main/cpp/openmw/patches/openmw that the Linux build leaves out:
+# they adapt OpenMW to Android itself (paths, OpenGL ES, ASTC textures, mobile-GPU
+# workarounds, the Android build), not the bottom-screen companion. One name per line.
+#
+# A new patch that appears in the Android build's list is applied on Linux automatically.
+# If it turns out to be Android-only, add it here.
+androidPath.patch
+FIXME-composie-maps-mipmaps.patch
+FIXME-setGlobalDefines-crash.patch
+force-postprocess-glsl-version.patch
+navmeshtool.patch
+ktx.patch
+bsatool-extract-dds-only.patch
+base-changes.patch
+allow-more-es-versions.patch
+disablePBOforlocalmap.patch

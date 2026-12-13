@@ -1,0 +1,73 @@
+name: OpenMW-DS Linux
+
+# Builds OpenMW with the bottom-screen companion for ARM64 Linux (AYN Thor on ArmadaOS).
+# Runs on pushes that touch the Linux build or the companion's engine side, and by hand from
+# the Actions tab, where you can pick another OpenMW version.
+
+on:
+  push:
+    paths:
+      - 'linux/**'
+      - 'app/src/main/cpp/openmw/**'
+      - 'app/src/main/assets/companion/**'
+      - '.github/workflows/openmw-ds-linux.yml'
+  workflow_dispatch:
+    inputs:
+      openmw_ref:
+        description: 'OpenMW tag, branch or commit (empty = the one the Android release uses; e.g. openmw-0.51.0 or master)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openmw-ds-linux-${{ github.ref }}-${{ inputs.openmw_ref || 'pinned' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (ARM64, OpenMW ${{ inputs.openmw_ref || 'pinned' }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $(grep -v '^#' linux/ubuntu-deps.txt)
+
+      - name: Test the bottom-screen connection
+        run: linux/tests/run.sh
+
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-arm64-${{ inputs.openmw_ref || 'pinned' }}-${{ github.sha }}
+          restore-keys: |
+            ccache-arm64-${{ inputs.openmw_ref || 'pinned' }}-
+            ccache-arm64-
+
+      - name: Build
+        run: |
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=2G
+          ccache -z || true
+          linux/build.sh --out "$PWD/linux/out" ${{ inputs.openmw_ref && format('--openmw-ref {0}', inputs.openmw_ref) || '' }}
+          ccache -s || true
+
+      - name: Check the game binary
+        run: |
+          B=linux/out/stage/usr/bin
+          file $B/openmw
+          nm -C $B/openmw | grep -q companionLinuxStart || { echo "companion missing from the game"; exit 1; }
+          $B/openmw --version
+          ls -la $B
+          cat linux/out/stage/usr/share/games/openmw-ds/BUILD-INFO
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmw-ds-linux-arm64
+          path: linux/out/openmw-ds-linux-*.tar.gz
+          if-no-files-found: error

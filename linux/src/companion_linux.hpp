@@ -1,0 +1,46 @@
+// OpenMW-DS for Linux: the engine side of the bottom-screen connection.
+// See linux/PROTOCOL.md for the wire format and linux/README.md for the overall design.
+#pragma once
+
+#include <jni.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace OpenMWDS
+{
+    // Bump when the wire format changes incompatibly; the bottom-screen program refuses a
+    // version it does not know (instead of showing broken menus).
+    constexpr uint32_t kProtocolVersion = 1;
+
+    struct NativeArg
+    {
+        char type = 'V'; // 'Z' boolean, 'I' int, 'F' float, 'S' string
+        int32_t i = 0;
+        float f = 0.f;
+        std::string s;
+    };
+
+    struct NativeResult
+    {
+        std::string type = "V"; // "V", "Z", "I", "S", "[I", "[F"
+        int32_t i = 0;
+        std::string s;
+        std::vector<int32_t> ints;
+        std::vector<float> floats;
+    };
+
+    struct NativeInfo
+    {
+        const char* name;      // e.g. "setCompanionHudHms"
+        const char* signature; // e.g. "(Z)V"
+    };
+
+    // Generated from androidmain.cpp by linux/tools/gen_jni_table.py.
+    const std::vector<NativeInfo>& nativeTable();
+    bool invokeNative(JNIEnv* env, const std::string& name, const std::vector<NativeArg>& args, NativeResult& result);
+}
+
+// Called once from main.cpp, just before the engine starts.
+extern "C" void companionLinuxStart();
