@@ -55,6 +55,12 @@ jobs:
           linux/ci-step.sh "Bottom screen --version" "$D/bin/openmw-ds-bottom" --version
           tar -C "$(dirname "$D")" -cf bottom-dist.tar openmw-ds-bottom
 
+      - name: Smoke test against a stand-in game
+        run: |
+          linux/ci-step.sh "apt update" sudo apt-get update -qq
+          linux/ci-step.sh "Install Xvfb" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb build-essential python3
+          linux/ci-step.sh "Bottom screen smoke test" linux/tests/bottom-smoke.sh linux/companion-desktop/build/compose/binaries/main/app/openmw-ds-bottom
+
       - uses: actions/upload-artifact@v4
         with:
           name: bottom-dist

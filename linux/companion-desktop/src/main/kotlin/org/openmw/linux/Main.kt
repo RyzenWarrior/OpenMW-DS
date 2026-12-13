@@ -173,6 +173,9 @@ fun main(args: Array<String>) {
             LaunchedEffect(Unit) {
                 if (env("OPENMW_DS_BOTTOM_MODE") == "armada") GamescopeClaim.start(WINDOW_TITLE)
             }
+            env("OPENMW_DS_BOTTOM_SNAPSHOT")?.let { out ->
+                LaunchedEffect(Unit) { Snapshot.take(window, File(out)) }
+            }
             ThorScaled {
                 CompanionScreen()
                 LinkNotice()
