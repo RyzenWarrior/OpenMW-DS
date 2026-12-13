@@ -77,7 +77,7 @@ jobs:
       - name: Smoke test against a stand-in game
         run: |
           linux/ci-step.sh "apt update" sudo apt-get update -qq
-          linux/ci-step.sh "Install Xvfb" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb build-essential python3 libegl1 libgl1 libgl1-mesa-dri libfontconfig1 libxrender1 libxtst6 libxi6
+          linux/ci-step.sh "Install Xvfb" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb build-essential python3 libx11-dev libxi-dev libegl1 libgl1 libgl1-mesa-dri libfontconfig1 libxrender1 libxtst6 libxi6
           linux/ci-step.sh "Bottom screen smoke test" linux/tests/bottom-smoke.sh linux/companion-desktop/build/compose/binaries/main/app/openmw-ds-bottom
 
       - uses: actions/upload-artifact@v4
@@ -112,7 +112,9 @@ jobs:
           linux/ci-step.sh "Install dependencies" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $(grep -v '^#' linux/ubuntu-deps.txt)
 
       - name: Test the bottom-screen connection
-        run: linux/ci-step.sh "Connection test" linux/tests/run.sh
+        run: |
+          linux/ci-step.sh "Connection test" linux/tests/run.sh
+          linux/ci-step.sh "Top-screen panels test" linux/tests/top-test.sh
 
       - name: Compiler cache
         uses: actions/cache@v4

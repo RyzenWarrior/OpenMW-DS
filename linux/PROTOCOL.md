@@ -31,6 +31,8 @@ and vice versa. Incompatible changes bump the protocol version.
 | `E` | — | End of the replay: everything before this was remembered from before the connection, everything after is live. |
 | `R` | `u32 id`, `u8 ok`, `str type`, value | Result of an `N` call with a non-zero id. |
 | `p` | echo | Answer to `P`. |
+| `W` | `str path`, `u32 width`, `u32 height`, `u32 headerSize` | The top-screen panels' shared memory (made by `src/companion_top.cpp`, at the game window's size). Sent again when the window is resized; replayed to late bottom screens. |
+| `t` | `u8 action`, `f32 x`, `f32 y` | A tap on a top-screen panel (0 down, 1 move, 2 up), in panel pixels. The game does not see these presses. |
 
 `C` arguments follow the JNI signature in order: `I` → `i32`, `F` → `f32`, `Z` → `u8`,
 `Ljava/lang/String;` → `str`, `[B` → `bytes`, `[I` → `u32 n` + n × `i32`, `[F` → `u32 n` +
@@ -61,7 +63,7 @@ than 96 MiB, queued images are dropped (lines never are).
 |---|---|---|
 | `H` | `u32 protocol`, `str program name` | Optional, logged by the game. |
 | `N` | `u32 id`, `str name`, `u8 argc`, argc × (`u8 type`, value) | Call `Java_org_openmw_EngineActivity_<name>` in `androidmain.cpp`, as Kotlin does on Android. Types: `Z` + `u8`, `I` + `i32`, `F` + `f32`, `S` + `str`. If `id` is not 0, the game answers with `R`. |
-| `K` | `u8 down`, `i32 keyCode` | Press (1) or release (0) a key. The code is Android's `KeyEvent.KEYCODE_*`, as the companion passes to `SDLActivity.onNativeKeyDown/Up`; the game turns it into an SDL key event (`src/companion_keys.cpp`), so the player's own bindings apply. |
+| `K` | `u8 down`, `i32 keyCode` | Press (1) or release (0) a key. The code is Android's `KeyEvent.KEYCODE_*`, as the companion passes to `SDLActivity.onNativeKeyDown/Up`; the game turns it into an SDL key event (`src/companion_sdl.cpp`), so the player's own bindings apply. |
 | `P` | anything | Ping; answered with `p` and the same bytes. |
 
 Examples: `setCompanionDsMap` `Z 1` (put the map on the bottom screen),
@@ -73,6 +75,22 @@ Calls run on the game's I/O thread, the way Kotlin's UI thread calls them on And
 
 `R` values: `V` nothing; `Z`/`I` → `i32`; `S` → `str`; `[I` → `u32 n` + n × `i32`;
 `[F` → `u32 n` + n × `f32`.
+
+## Top-screen panels (shared memory)
+
+The bottom screen draws Josh's top-screen panels (conversation history, combat health, alchemy,
+enchanting, spellmaking, the DS map's top half, split looting/barter, persuasion, level-up, FPS,
+journal draft, the corner buttons) off screen and writes them into the file named by `W`:
+
+```
+64-byte header: char[8] "OMWDSTOP", u32 version, u32 width, u32 height, u32 stride,
+                u32 seq   (bottom screen: +1 after each finished frame)
+                u32 flags (bottom screen: 1 = something to show, 2 = it takes taps)
+then width x height pixels, BGRA, premultiplied alpha, top row first
+```
+
+The game draws them after its own GUI. A press goes to the panels when they take taps and the
+pixel under it is not transparent; that press then stays with them until it is released.
 
 ## Trying it
 

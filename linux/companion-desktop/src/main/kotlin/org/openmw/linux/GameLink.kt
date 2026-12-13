@@ -163,6 +163,19 @@ object GameLink {
                 }
                 pending.remove(id)?.complete(if (ok) res else Result("V"))
             }
+            'W' -> {
+                val path = r.str()
+                val w = r.u32()
+                val h = r.u32()
+                val header = r.u32()
+                TopScreen.onSurface(path, w, h, header)
+            }
+            't' -> {
+                val action = r.u8()
+                val x = r.f32()
+                val y = r.f32()
+                TopScreen.onTouch(action, x, y)
+            }
             else -> Unit // unknown frames are ignored, as the protocol says
         }
     }

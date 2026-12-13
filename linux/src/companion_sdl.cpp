@@ -1,15 +1,29 @@
-// OpenMW-DS for Linux: key presses from the bottom screen.
+// OpenMW-DS for Linux: the parts of the bottom-screen link that need SDL. Built into the game
+// only.
 //
+// Keys from the bottom screen:
 // On Android the companion presses keys with SDLActivity.onNativeKeyDown/Up(androidKeyCode),
 // which SDL turns into ordinary key events, so the game applies the player's own bindings
 // (console, quick keys, F-keys). The Linux bottom screen sends the same Android key codes as 'K'
-// frames; this turns them into the same SDL events. Built into the game only (needs SDL).
+// frames; this turns them into the same SDL events.
+//
+// Rumble: on Android, EngineActivity's HapticWatcher drains the companion's haptic events every
+// frame (companion-haptics.patch queues them: swing, hit landed, punch landed, hurt, fall) and
+// vibrates the phone. Here the same queue drives the controller's motors, with the same strengths.
 
 #include "companion_linux.hpp"
 
 #include <components/debug/debuglog.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <string>
+#include <thread>
+
+#include <SDL.h>
 #include <SDL_events.h>
+#include <SDL_gamecontroller.h>
 #include <SDL_keyboard.h>
 #include <SDL_timer.h>
 #include <SDL_video.h>
@@ -89,10 +103,79 @@ namespace
             Log(Debug::Warning) << "OpenMW-DS: could not queue bottom screen key: " << SDL_GetError();
     }
 
+    struct HapticEffect
+    {
+        int amplitude; // 0..255, as Android's VibrationEffect
+        int ms;
+    };
+
+    // EngineActivity.HAPTIC_EFFECTS, keyed by companionHapticEvent's code.
+    HapticEffect hapticEffect(int code)
+    {
+        switch (code)
+        {
+            case 1: return { 50, 30 };   // swing
+            case 2: return { 180, 60 };  // weapon hit landed
+            case 3: return { 200, 60 };  // punch landed
+            case 4: return { 255, 80 };  // player hurt
+            case 5: return { 180, 120 }; // fall damage
+            default: return { 0, 0 };
+        }
+    }
+
+    void rumbleAll(const HapticEffect& e)
+    {
+        if (!SDL_WasInit(SDL_INIT_GAMECONTROLLER))
+            return;
+        const Uint16 strength = static_cast<Uint16>(e.amplitude * 257);
+        const int n = SDL_NumJoysticks();
+        for (int i = 0; i < n; ++i)
+        {
+            if (!SDL_IsGameController(i))
+                continue;
+            SDL_GameController* c = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i));
+            if (c != nullptr)
+                SDL_GameControllerRumble(c, strength, strength, static_cast<Uint32>(e.ms));
+        }
+    }
+
+    void hapticsLoop()
+    {
+        for (;;)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+            OpenMWDS::NativeResult r;
+            if (!OpenMWDS::callNative("drainCompanionHaptics", {}, r) || r.ints.empty())
+                continue;
+            // Several in one frame (a swing that lands) would cut each other off: play the strongest.
+            HapticEffect best{ 0, 0 };
+            for (int code : r.ints)
+            {
+                const HapticEffect e = hapticEffect(code);
+                if (e.amplitude > best.amplitude)
+                    best = e;
+            }
+            if (best.amplitude > 0)
+                rumbleAll(best);
+        }
+    }
+
     // Installed when the game starts, before main() runs; the link only calls it once a bottom
     // screen is connected.
     const bool installed = [] {
         OpenMWDS::setKeyHandler(&injectKey);
         return true;
     }();
+}
+
+// Called once by companionLinuxStart().
+extern "C" void companionLinuxStartSdl()
+{
+    const char* off = std::getenv("OPENMW_DS_RUMBLE");
+    if (off != nullptr && std::string(off) == "0")
+    {
+        Log(Debug::Info) << "OpenMW-DS: rumble off (OPENMW_DS_RUMBLE=0)";
+        return;
+    }
+    std::thread(hapticsLoop).detach();
 }

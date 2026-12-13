@@ -42,6 +42,14 @@ namespace OpenMWDS
     using KeyHandler = void (*)(bool down, int32_t androidKeyCode);
     void setKeyHandler(KeyHandler handler);
 
+    // Sends a frame of its own type to the bottom screen (see PROTOCOL.md). sticky: the newest
+    // frame of this type is also replayed to bottom screens that connect later.
+    void sendFrame(uint8_t type, const std::vector<uint8_t>& payload, bool sticky);
+
+    // Calls one of androidmain.cpp's Java_org_openmw_EngineActivity_* functions by name, the way
+    // the bottom screen's 'N' frames do. For game-side helpers (rumble).
+    bool callNative(const std::string& name, const std::vector<NativeArg>& args, NativeResult& result);
+
     // Generated from androidmain.cpp by linux/tools/gen_jni_table.py.
     const std::vector<NativeInfo>& nativeTable();
     bool invokeNative(JNIEnv* env, const std::string& name, const std::vector<NativeArg>& args, NativeResult& result);

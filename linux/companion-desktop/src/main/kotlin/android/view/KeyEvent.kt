@@ -2,7 +2,7 @@ package android.view
 
 /**
  * Android key codes. The companion sends these to the engine (SDLActivity.onNativeKeyDown/Up);
- * the engine side of the Linux link turns them into SDL keys (linux/src/companion_keys.cpp), so
+ * the engine side of the Linux link turns them into SDL keys (linux/src/companion_sdl.cpp), so
  * the numbers must stay Android's.
  */
 object KeyEvent {

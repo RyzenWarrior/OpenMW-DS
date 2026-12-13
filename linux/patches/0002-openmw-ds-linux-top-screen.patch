@@ -1,0 +1,40 @@
+From 11402162b6863775437c1dda821c54224a9f7b06 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 23:03:06 -0800
+Subject: [PATCH] OpenMW-DS for Linux: show the companion's top-screen panels
+ over the game
+
+---
+ apps/openmw/engine.cpp | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/apps/openmw/engine.cpp b/apps/openmw/engine.cpp
+index 8bc30e4..604405f 100644
+--- a/apps/openmw/engine.cpp
++++ b/apps/openmw/engine.cpp
+@@ -85,6 +85,12 @@
+ 
+ #include "profile.hpp"
+ 
++#ifdef OPENMW_DS_LINUX
++// OpenMW-DS for Linux (linux/src/companion_top.cpp): the companion's top-screen panels, drawn by
++// the bottom-screen app and shown over the game here.
++extern "C" void companionLinuxAttachTop(osg::Group* guiRoot, osgViewer::Viewer* viewer);
++#endif
++
+ namespace
+ {
+     void checkSDLError(int ret)
+@@ -819,6 +825,9 @@ void OMW::Engine::prepareEngine()
+     guiRoot->setNodeMask(MWRender::Mask_GUI);
+     mStereoManager->disableStereoForNode(guiRoot);
+     rootNode->addChild(guiRoot);
++#ifdef OPENMW_DS_LINUX
++    companionLinuxAttachTop(guiRoot, mViewer);
++#endif
+ 
+     mWindowManager = std::make_unique<MWGui::WindowManager>(mWindow, mViewer, guiRoot, mResourceSystem.get(),
+         mWorkQueue.get(), mCfgMgr.getLogPath(), mScriptConsoleMode, mTranslationDataStorage, mEncoding, mExportFonts,
+-- 
+2.43.0
+

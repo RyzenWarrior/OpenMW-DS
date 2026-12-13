@@ -101,6 +101,7 @@ mkdir -p "$DATA"
 cp -r "$ROOT/app/src/main/assets/companion" "$DATA/companion"
 install -m 755 "$HERE/launchers/openmw-ds" "$STAGE/usr/bin/openmw-ds"
 cc -std=c11 -O2 -Wall "$HERE/tools/openmw-ds-claim.c" -ldl -o "$STAGE/usr/bin/openmw-ds-claim"
+cc -std=c11 -O2 -Wall "$HERE/tools/openmw-ds-touch.c" -lX11 -lXi -o "$STAGE/usr/bin/openmw-ds-touch"
 if [[ -n "$BOTTOM_DIST" ]]; then
   [[ -x "$BOTTOM_DIST/bin/openmw-ds-bottom" ]] || { echo "build: $BOTTOM_DIST is not the bottom-screen app" >&2; exit 1; }
   mkdir -p "$STAGE/usr/lib"

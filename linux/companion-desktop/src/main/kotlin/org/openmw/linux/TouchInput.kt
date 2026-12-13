@@ -71,6 +71,7 @@ object TouchInput {
             }
 
             override fun mousePressed(e: MouseEvent) {
+                if (helperActive) return // fingers come from openmw-ds-touch instead
                 if (e.button != MouseEvent.BUTTON1 || down) return
                 down = true
                 send(e, PointerEventType.Press, true)
@@ -89,7 +90,75 @@ object TouchInput {
         component.addMouseListener(adapter)
         component.addMouseMotionListener(adapter)
         Log.i(TAG, "presses on the bottom screen are sent as touch")
+        if (System.getenv("OPENMW_DS_BOTTOM_MULTITOUCH") != "0") startHelper(component, scene, window.title)
         return true
+    }
+
+    @Volatile private var helperActive = false
+
+    /**
+     * Real multi-touch (pinch, two-finger gestures) through openmw-ds-touch, which reads the
+     * touchscreen through XInput 2.2. Without a touchscreen, or if it cannot get the window's
+     * touches, it says "notouch" and the single-finger mouse path above stays in charge.
+     */
+    private fun startHelper(component: Component, scene: ComposeScene, title: String) {
+        val exe = System.getenv("OPENMW_DS_TOUCH")?.let { java.io.File(it) }
+            ?: java.io.File(java.io.File(System.getenv("OPENMW_DS_CLAIM") ?: "/usr/bin/openmw-ds-claim").parentFile, "openmw-ds-touch")
+        if (!exe.canExecute()) {
+            Log.i(TAG, "no openmw-ds-touch; single-finger touch only")
+            return
+        }
+        val proc = runCatching {
+            ProcessBuilder(exe.path, title).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        }.getOrElse {
+            Log.w(TAG, "cannot start openmw-ds-touch: ${it.message}")
+            return
+        }
+        Thread({
+            val fingers = LinkedHashMap<Int, Offset>()
+            proc.inputStream.bufferedReader().forEachLine { line ->
+                val parts = line.trim().split(' ')
+                when (parts[0]) {
+                    "ready" -> {
+                        helperActive = true
+                        Log.i(TAG, "multi-touch on (openmw-ds-touch)")
+                    }
+                    "notouch" -> Log.i(TAG, "no multi-touch here; single-finger touch")
+                    "b", "u", "e" -> if (parts.size >= 4) {
+                        val id = parts[1].toIntOrNull() ?: return@forEachLine
+                        val scale = component.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
+                        val pos = Offset(
+                            ((parts[2].toFloatOrNull() ?: 0f) * scale).toFloat(),
+                            ((parts[3].toFloatOrNull() ?: 0f) * scale).toFloat(),
+                        )
+                        val type = when (parts[0]) {
+                            "b" -> PointerEventType.Press
+                            "u" -> PointerEventType.Move
+                            else -> PointerEventType.Release
+                        }
+                        val pointers: List<ComposeScenePointer>
+                        synchronized(fingers) {
+                            fingers[id] = pos
+                            pointers = fingers.map { (fid, p) ->
+                                ComposeScenePointer(PointerId(1000L + fid), p, !(parts[0] == "e" && fid == id), PointerType.Touch)
+                            }
+                            if (parts[0] == "e") fingers.remove(id)
+                        }
+                        val anyDown = pointers.any { it.pressed }
+                        javax.swing.SwingUtilities.invokeLater {
+                            runCatching {
+                                scene.sendPointerEvent(
+                                    eventType = type,
+                                    pointers = pointers,
+                                    buttons = PointerButtons(isPrimaryPressed = anyDown),
+                                )
+                            }.onFailure { Log.e(TAG, "touch event failed", it) }
+                        }
+                    }
+                }
+            }
+            helperActive = false
+        }, "touch-helper").apply { isDaemon = true }.start()
     }
 
     /** The AWT component Compose listens on, and Compose's listener there. */

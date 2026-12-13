@@ -200,7 +200,7 @@ object Host {
         }
     }
 
-    private fun anyServiceVanillaUpFlow(): Flow<Boolean> {
+    internal fun anyServiceVanillaUpFlow(): Flow<Boolean> {
         fun serviceOpenVanilla(open: StateFlow<Boolean>, key: String) =
             open.combine(UiPreferences.gameUiModeFlow(key)) { isOpen, mode ->
                 isOpen && mode == GameUiMode.VANILLA

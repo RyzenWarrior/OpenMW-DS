@@ -19,7 +19,10 @@ g++ -std=c++20 -O1 -I "$HERE/fake" -I "$HERE/../jni" -I "$HERE/../src" \
 
 Xvfb :77 -screen 0 1240x1080x24 -nolisten tcp >/dev/null 2>&1 &
 XVFB=$!
-"$T/fake_game" 90 > "$T/game.out" 2> "$T/game.err" &
+# The top-screen keyboard button on, so there is a top-screen panel to draw and tap.
+mkdir -p "$T/home/.config/openmw-ds/prefs"
+echo '{"top_keyboard_button":{"t":"b","v":true}}' > "$T/home/.config/openmw-ds/prefs/companion_ui_settings.json"
+FAKE_TOP=960x540 FAKE_DIR="$T" FAKE_TOP_TAP=32,32,18 "$T/fake_game" 90 > "$T/game.out" 2> "$T/game.err" &
 GAME=$!
 for _ in $(seq 50); do [[ -S "$OPENMW_DS_SOCKET" ]] && break; sleep 0.1; done
 [[ -S "$OPENMW_DS_SOCKET" ]] || fail "the stand-in game did not open its socket"
@@ -39,6 +42,8 @@ echo "---"
 grep -q 'replay done; live' "$T/app.log" || fail "the app never went live"
 grep -q '^SNAPSHOT ' "$T/app.log" || fail "no snapshot"
 grep -q 'sent as touch' "$T/app.log" || fail "touch input was not installed"
+echo "top screen: $(grep '^TOP ' "$T/game.out" || echo none)"
+grep -qE '^TOP seq=[1-9][0-9]* flags=3 opaque=[1-9]' "$T/game.out" || fail "the top-screen panel (keyboard button) was not drawn"
 grep '^SNAPSHOT ' "$T/app.log"
 if [[ -n "${GITHUB_ACTIONS:-}" && -f "$T/shot.thumb.jpg" ]]; then
   b64=$(base64 -w0 "$T/shot.thumb.jpg")

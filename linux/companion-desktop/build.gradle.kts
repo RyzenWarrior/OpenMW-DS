@@ -70,7 +70,7 @@ sourceSets {
 // The splash and the corner icon come from the Android res folder, so they never drift.
 val copyAndroidDrawables by tasks.registering(Copy::class) {
     from("../../app/src/main/res/drawable") {
-        include("openmw_ds_splash.png", "apps_24dp.xml")
+        include("openmw_ds_splash.png", "apps_24dp.xml", "keyboard_24dp_e8eaed_fill0_wght400_grad0_opsz24.xml")
     }
     into(layout.buildDirectory.dir("generated/res/drawable"))
 }

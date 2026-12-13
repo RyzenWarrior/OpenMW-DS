@@ -64,17 +64,30 @@ Wire format: [PROTOCOL.md](PROTOCOL.md).
   around the companion (`Host`: settings pushes, the controller-nav gate), and the window.
 - **Keys**: the companion presses keys (console, F-keys, quick keys) with
   `SDLActivity.onNativeKeyDown/Up`; on Linux those are `K` frames that the game turns into SDL
-  key events (`src/companion_keys.cpp`).
+  key events (`src/companion_sdl.cpp`).
 - **Where the window goes**: in ArmadaOS Game Mode, `openmw-ds` starts it through
   `armada-run-bottom`; it loads the bottom display's settings, fills that display, and
   `openmw-ds-claim` tags the window so gamescope shows it (same as Eden Duo / Peanuts Native /
   dusklight-bottom). On a desktop it goes full screen on the smallest screen that is not the
   primary one. The window does not take focus, so the game keeps the controller.
-- **Not on Linux (yet)**: the top-screen overlays Android draws over the game (conversation
-  history, alchemy/enchanting readouts, the DS map's top half, FPS); those screens stay
-  vanilla on the top screen. Rumble (`drainCompanionHaptics`) and gyro aiming are not wired.
-  Multi-touch (pinch zoom on the map) depends on touch reaching Java as a mouse, so only
-  single-finger taps and drags.
+- **The pause/options menu**: the companion's options panel over the bottom screen while the
+  game's pause or title menu is open, as on Android.
+- **Top-screen panels**: what Android draws over the game (conversation history, combat health,
+  alchemy/enchanting/spellmaking, the DS map's top half, split looting and barter, persuasion,
+  level-up, FPS, journal draft, the keyboard and quick-slot corner buttons) is drawn off screen by
+  the bottom-screen app (`TopScreen.kt`) and shown by the game over its own GUI
+  (`src/companion_top.cpp`, hooked in by `patches/0002`); taps on the panels go back to them.
+  Show conditions are copied from `EngineActivity`.
+- **Rumble**: the companion's haptic events (swing, hit, punch, hurt, fall) drive the
+  controller's motors with Android's strengths (`src/companion_sdl.cpp`).
+- **Multi-touch**: `openmw-ds-touch` reads the touchscreen through XInput 2.2 and feeds every
+  finger to the bottom screen (pinch zoom on the map). Without a touchscreen, or if the X server
+  will not hand over the touches, single-finger touch through the mouse is used.
+- **Gyro aiming**: Josh's patch drives OpenMW's own gyro support, which on Linux uses a gyro the
+  controller reports through SDL (e.g. a DualSense-style virtual controller). Whether the Thor's
+  gyro shows up that way depends on ArmadaOS.
+- Switches: `OPENMW_DS_TOP=0` (no top-screen panels), `OPENMW_DS_RUMBLE=0`,
+  `OPENMW_DS_BOTTOM_MULTITOUCH=0`.
 
 ## Building
 
@@ -89,6 +102,7 @@ Locally, on Ubuntu 24.04 (or ARM64 Linux with the same packages):
 ```sh
 sudo apt install $(grep -v '^#' linux/ubuntu-deps.txt)
 linux/tests/run.sh                         # the bottom-screen connection, without the game
+linux/tests/top-test.sh                    # the game side of the top-screen panels (Xvfb)
 linux/build.sh                             # -> linux/out/openmw-ds-linux-<arch>.tar.gz
 linux/build.sh --openmw-ref openmw-0.51.0  # another OpenMW
 linux/apply-patches.sh <openmw-src> --report   # just check which patches apply

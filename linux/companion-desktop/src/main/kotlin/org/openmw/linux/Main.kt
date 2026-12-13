@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,7 +42,10 @@ import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import org.openmw.companion.AdaptiveDimmedWindow
 import org.openmw.companion.CompanionScreen
+import org.openmw.companion.GameStateRepository
+import org.openmw.companion.OptionsMenuOverlay
 
 /** The Thor's bottom panel: 1240 x 1080 px at 369 dpi, the size the companion is laid out for. */
 private const val DESIGN_W_PX = 1240f
@@ -134,6 +139,24 @@ private fun UpdaterNotice() {
     }
 }
 
+/**
+ * EngineActivity.showPauseOverlay: the companion's options menu over the bottom screen while the
+ * game's pause or title menu is open. Kept composed (only shrunk to nothing) while a keyboard is up,
+ * as Android sets it GONE rather than removing it, so the menu keeps its place.
+ */
+@Composable
+private fun PauseOptions() {
+    val pause by GameStateRepository.pauseMenuVisible.collectAsState()
+    val title by GameStateRepository.titleMenuVisible.collectAsState()
+    val textInput by GameStateRepository.textInputRequest.collectAsState()
+    val devKeyboard by GameStateRepository.devKeyboardVisible.collectAsState()
+    if (!(pause || title)) return
+    val keyboardUp = textInput != null || devKeyboard
+    Box(if (keyboardUp) Modifier.size(0.dp).clipToBounds() else Modifier.fillMaxSize()) {
+        AdaptiveDimmedWindow { OptionsMenuOverlay() }
+    }
+}
+
 @Composable
 private fun LinkNotice() {
     val status by GameLink.status.collectAsState()
@@ -213,6 +236,7 @@ fun main(args: Array<String>) {
             }
             ThorScaled {
                 CompanionScreen()
+                PauseOptions()
                 LinkNotice()
                 UpdaterNotice()
             }

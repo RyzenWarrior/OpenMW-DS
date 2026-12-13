@@ -156,6 +156,10 @@ namespace
         void callback(const std::string& method, std::shared_ptr<const Bytes> frame, bool isLine,
             const std::string& replayKey);
 
+        // From any thread. A frame of its own type (not a JNI callback). With sticky, the newest
+        // one of that type is also sent to every bottom screen that connects later, before 'E'.
+        void sendRaw(uint8_t type, const Bytes& payload, bool sticky);
+
     private:
         void ioLoop();
         void writerLoop();
@@ -184,7 +188,18 @@ namespace
         std::map<std::string, std::pair<uint64_t, std::shared_ptr<const Bytes>>> mReplayImages;
         uint64_t mImageSeq = 0;
         size_t mReplayImageBytes = 0;
+        std::map<uint8_t, std::shared_ptr<const Bytes>> mSticky;
     };
+
+    void Link::sendRaw(uint8_t type, const Bytes& payload, bool sticky)
+    {
+        auto frame = makeFrame(type, payload);
+        std::lock_guard lock(mMutex);
+        if (sticky)
+            mSticky[type] = frame;
+        if (mClient >= 0)
+            sendNow(frame, false);
+    }
 
     void Link::start()
     {
@@ -303,6 +318,8 @@ namespace
         for (const auto& [seq, frame] : images)
             sendNow(frame, true);
         for (const auto& frame : mReplayLines)
+            sendNow(frame, false);
+        for (const auto& [type, frame] : mSticky)
             sendNow(frame, false);
         // Marks the end of the replay: what follows is live.
         sendNow(makeFrame('E', {}), false);
@@ -793,6 +810,19 @@ jint _JavaVM::GetEnv(void** env, jint)
     return JNI_OK;
 }
 
+void OpenMWDS::sendFrame(uint8_t type, const std::vector<uint8_t>& payload, bool sticky)
+{
+    Link::get().sendRaw(type, payload, sticky);
+}
+
+bool OpenMWDS::callNative(const std::string& name, const std::vector<NativeArg>& args, NativeResult& result)
+{
+    return invokeNative(&g_env, name, args, result);
+}
+
+// Defined by companion_sdl.cpp in the game (SDL parts); absent in the connection test.
+extern "C" __attribute__((weak)) void companionLinuxStartSdl();
+
 void OpenMWDS::setKeyHandler(KeyHandler handler)
 {
     g_keyHandler.store(handler);
@@ -806,5 +836,7 @@ extern "C" void companionLinuxStart()
         // What EngineActivity does on Android once the engine is up: resolve the callbacks
         // and start forwarding COMPANION_ lines.
         Java_org_openmw_EngineActivity_installCompanionSink(&g_env, nullptr);
+        if (companionLinuxStartSdl)
+            companionLinuxStartSdl();
     });
 }

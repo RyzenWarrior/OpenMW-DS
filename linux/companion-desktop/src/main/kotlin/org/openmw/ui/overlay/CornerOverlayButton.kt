@@ -18,8 +18,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
 /**
- * The small corner button of the top-screen overlays. Only the Single Screen profile uses it, which
- * the Linux build never selects, so this is a plain version without the corner preference.
+ * The small corner buttons on the top screen (keyboard, quick slots). A plain version of
+ * app/.../SingleScreenKeyboardButton.kt's: top-left corner, 52 dp apart; the corner preference of
+ * the Android launcher does not exist here.
  */
 @Composable
 internal fun CornerOverlayButton(
@@ -33,7 +34,7 @@ internal fun CornerOverlayButton(
         Box(
             Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 8.dp + (44 * slot).dp, top = 8.dp)
+                .padding(start = 8.dp + (52 * slot).dp, top = 8.dp)
                 .size(40.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0x99000000))
