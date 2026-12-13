@@ -1,20 +1,20 @@
-From 09b2ff6d788a9b8e49e5c61ab1a810116c9c5894 Mon Sep 17 00:00:00 2001
+From cbfba2e1666f80dfb4f6828c1ef24b8827ccf445 Mon Sep 17 00:00:00 2001
 From: Claude <claude@anthropic.com>
 Date: Sat, 12 Dec 2026 20:15:30 -0800
 Subject: [PATCH] OpenMW-DS for Linux: build the bottom-screen companion into
  the game
 
 ---
- apps/openmw/CMakeLists.txt | 21 +++++++++++++++++++++
+ apps/openmw/CMakeLists.txt | 22 ++++++++++++++++++++++
  apps/openmw/main.cpp       |  8 ++++++++
  components/CMakeLists.txt  |  6 ++++++
- 3 files changed, 35 insertions(+)
+ 3 files changed, 36 insertions(+)
 
 diff --git a/apps/openmw/CMakeLists.txt b/apps/openmw/CMakeLists.txt
-index c7e224d..9a02127 100644
+index c7e224d..34d588f 100644
 --- a/apps/openmw/CMakeLists.txt
 +++ b/apps/openmw/CMakeLists.txt
-@@ -153,6 +153,27 @@ if(BUILD_OPENMW)
+@@ -153,6 +153,28 @@ if(BUILD_OPENMW)
          )
      endif()
  
@@ -31,6 +31,7 @@ index c7e224d..9a02127 100644
 +        target_sources(openmw PRIVATE
 +            androidmain.cpp
 +            ${OPENMW_DS_LINUX_DIR}/src/companion_linux.cpp
++            ${OPENMW_DS_LINUX_DIR}/src/android_compat.cpp
 +            ${CMAKE_CURRENT_BINARY_DIR}/companion_jni_table.cpp)
 +        target_include_directories(openmw PRIVATE
 +            ${OPENMW_DS_LINUX_DIR}/jni ${OPENMW_DS_LINUX_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})

@@ -16,9 +16,6 @@
 
 #include <components/debug/debuglog.hpp>
 
-#include <osg/ref_ptr>
-#include <osgViewer/Viewer>
-
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -41,11 +38,6 @@
 #include <unistd.h>
 
 extern "C" void Java_org_openmw_EngineActivity_installCompanionSink(JNIEnv*, jobject);
-
-// On Android, base-changes.patch (Android-only, not applied here) defines this and engine.cpp
-// fills it in, for androidmain.cpp's surface lost/regained handlers. Those handlers never run
-// on Linux and return early while it is empty, so an empty one is all androidmain.cpp needs.
-osg::ref_ptr<osgViewer::Viewer> g_viewer;
 
 namespace
 {
