@@ -61,6 +61,7 @@ than 96 MiB, queued images are dropped (lines never are).
 |---|---|---|
 | `H` | `u32 protocol`, `str program name` | Optional, logged by the game. |
 | `N` | `u32 id`, `str name`, `u8 argc`, argc × (`u8 type`, value) | Call `Java_org_openmw_EngineActivity_<name>` in `androidmain.cpp`, as Kotlin does on Android. Types: `Z` + `u8`, `I` + `i32`, `F` + `f32`, `S` + `str`. If `id` is not 0, the game answers with `R`. |
+| `K` | `u8 down`, `i32 keyCode` | Press (1) or release (0) a key. The code is Android's `KeyEvent.KEYCODE_*`, as the companion passes to `SDLActivity.onNativeKeyDown/Up`; the game turns it into an SDL key event (`src/companion_keys.cpp`), so the player's own bindings apply. |
 | `P` | anything | Ping; answered with `p` and the same bytes. |
 
 Examples: `setCompanionDsMap` `Z 1` (put the map on the bottom screen),
@@ -83,4 +84,5 @@ openmw-ds-probe --summary 30        # counts per callback over 30 s
 openmw-ds-probe natives             # what the game accepts
 openmw-ds-probe call setCompanionDsMap Z1
 openmw-ds-probe cmd "CMP:journal"
+openmw-ds-probe key 68              # ` : the console
 ```
