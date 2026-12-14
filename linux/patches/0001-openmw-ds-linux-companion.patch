@@ -1,0 +1,93 @@
+From cbfba2e1666f80dfb4f6828c1ef24b8827ccf445 Mon Sep 17 00:00:00 2001
+From: Claude <claude@anthropic.com>
+Date: Sat, 12 Dec 2026 20:15:30 -0800
+Subject: [PATCH] OpenMW-DS for Linux: build the bottom-screen companion into
+ the game
+
+---
+ apps/openmw/CMakeLists.txt | 24 ++++++++++++++++++++++++
+ apps/openmw/main.cpp       |  8 ++++++++
+ components/CMakeLists.txt  |  6 ++++++
+ 3 files changed, 38 insertions(+)
+
+diff --git a/apps/openmw/CMakeLists.txt b/apps/openmw/CMakeLists.txt
+index c7e224d..34d588f 100644
+--- a/apps/openmw/CMakeLists.txt
++++ b/apps/openmw/CMakeLists.txt
+@@ -153,6 +153,30 @@ if(BUILD_OPENMW)
+         )
+     endif()
+ 
++    # OpenMW-DS for Linux: the bottom-screen companion. androidmain.cpp is the Android glue,
++    # compiled unchanged against linux/jni/jni.h; companion_linux.cpp carries it over a socket.
++    if (OPENMW_DS_LINUX)
++        find_package(Python3 COMPONENTS Interpreter REQUIRED)
++        add_custom_command(
++            OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/companion_jni_table.cpp
++            COMMAND ${Python3_EXECUTABLE} ${OPENMW_DS_LINUX_DIR}/tools/gen_jni_table.py
++                ${CMAKE_CURRENT_SOURCE_DIR}/androidmain.cpp ${CMAKE_CURRENT_BINARY_DIR}/companion_jni_table.cpp
++            DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/androidmain.cpp ${OPENMW_DS_LINUX_DIR}/tools/gen_jni_table.py
++            COMMENT "OpenMW-DS: generating the bottom-screen native table")
++        target_sources(openmw PRIVATE
++            androidmain.cpp
++            ${OPENMW_DS_LINUX_DIR}/src/companion_linux.cpp
++            ${OPENMW_DS_LINUX_DIR}/src/android_compat.cpp
++            ${OPENMW_DS_LINUX_DIR}/src/companion_sdl.cpp
++            ${OPENMW_DS_LINUX_DIR}/src/companion_top.cpp
++            ${CMAKE_CURRENT_BINARY_DIR}/companion_jni_table.cpp)
++        target_include_directories(openmw PRIVATE
++            ${OPENMW_DS_LINUX_DIR}/jni ${OPENMW_DS_LINUX_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
++        # androidmain.cpp opens with an old-Android workaround (int stderr = 0 when
++        # __ANDROID_API__ < 23) that clashes with glibc; a high API level turns it off.
++        set_source_files_properties(androidmain.cpp PROPERTIES COMPILE_DEFINITIONS "__ANDROID_API__=99")
++    endif()
++
+     target_link_libraries(openmw openmw-lib)
+ 
+     # Workaround necessary to ensure osgAnimation::MatrixLinearSampler dynamic casts work under Clang
+diff --git a/apps/openmw/main.cpp b/apps/openmw/main.cpp
+index 2e209db..02fdb0b 100644
+--- a/apps/openmw/main.cpp
++++ b/apps/openmw/main.cpp
+@@ -211,6 +211,10 @@ namespace
+     };
+ }
+ 
++#ifdef OPENMW_DS_LINUX
++extern "C" void companionLinuxStart();
++#endif
++
+ int runApplication(int argc, char* argv[])
+ {
+     Platform::init();
+@@ -230,6 +234,10 @@ int runApplication(int argc, char* argv[])
+         if (!Misc::checkRequiredOSGPluginsArePresent())
+             return 1;
+ 
++#ifdef OPENMW_DS_LINUX
++        // OpenMW-DS: open the bottom-screen socket and start forwarding companion data.
++        companionLinuxStart();
++#endif
+         engine->go();
+     }
+ 
+diff --git a/components/CMakeLists.txt b/components/CMakeLists.txt
+index a2131b8..0250149 100644
+--- a/components/CMakeLists.txt
++++ b/components/CMakeLists.txt
+@@ -586,6 +586,12 @@ endif()
+ 
+ add_library(components STATIC ${COMPONENT_FILES})
+ 
++# OpenMW-DS for Linux: weak fallbacks for companion hooks only the game defines, so the
++# launcher and other tools that link components still link.
++if (OPENMW_DS_LINUX)
++    target_sources(components PRIVATE ${OPENMW_DS_LINUX_DIR}/src/companion_weak.cpp)
++endif()
++
+ if (ANDROID)
+     set_property(TARGET components PROPERTY POSITION_INDEPENDENT_CODE ON)
+ endif()
+-- 
+2.43.0
+

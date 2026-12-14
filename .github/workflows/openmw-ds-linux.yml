@@ -1,0 +1,167 @@
+name: OpenMW-DS Linux
+
+# Builds OpenMW with the bottom-screen companion for ARM64 Linux (AYN Thor on ArmadaOS): first
+# the bottom-screen app (Josh's companion UI on Compose for Desktop), then the game, packaged
+# together. Runs on pushes that touch the Linux build or the companion, and by hand from the
+# Actions tab, where you can pick another OpenMW version.
+
+on:
+  push:
+    paths:
+      - 'linux/**'
+      - 'app/src/main/cpp/openmw/**'
+      - 'app/src/main/assets/companion/**'
+      - 'app/src/main/java/org/openmw/companion/**'
+      - 'app/src/main/java/org/openmw/ui/theme/GameFont.kt'
+      - 'app/src/main/java/org/openmw/ui/page/mod/LoadOrder.kt'
+      - '.github/workflows/openmw-ds-linux.yml'
+  workflow_dispatch:
+    inputs:
+      openmw_ref:
+        description: 'OpenMW tag, branch or commit (empty = the one the Android release uses; e.g. openmw-0.51.0 or master)'
+        required: false
+        default: ''
+      companion:
+        description: 'Companion code: fork (this branch) or upstream (Josh-Daniels/OpenMW-DS main)'
+        required: false
+        default: 'fork'
+  workflow_call:
+    inputs:
+      openmw_ref:
+        type: string
+        default: ''
+      companion:
+        type: string
+        default: 'fork'
+      release_id:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openmw-ds-linux-${{ github.ref }}-${{ inputs.openmw_ref || 'pinned' }}-${{ inputs.companion || 'fork' }}
+  cancel-in-progress: true
+
+jobs:
+  bottom:
+    name: Bottom screen app (ARM64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Josh's newest companion code
+        if: inputs.companion == 'upstream'
+        run: linux/ci-use-upstream.sh
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the bottom-screen app
+        run: linux/ci-step.sh "Bottom screen" ./gradlew -p linux/companion-desktop --no-daemon createDistributable
+
+      - name: Check it starts
+        run: |
+          D=linux/companion-desktop/build/compose/binaries/main/app/openmw-ds-bottom
+          ls -la "$D" "$D/bin"
+          du -sh "$D"
+          linux/ci-step.sh "Bottom screen --version" "$D/bin/openmw-ds-bottom" --version
+          tar -C "$(dirname "$D")" -cf bottom-dist.tar openmw-ds-bottom
+
+      - name: Smoke test against a stand-in game
+        run: |
+          linux/ci-step.sh "apt update" sudo apt-get update -qq
+          linux/ci-step.sh "Install Xvfb" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb build-essential python3 libx11-dev libxi-dev libegl1 libgl1 libgl1-mesa-dri libfontconfig1 libxrender1 libxtst6 libxi6
+          linux/ci-step.sh "Bottom screen smoke test" linux/tests/bottom-smoke.sh linux/companion-desktop/build/compose/binaries/main/app/openmw-ds-bottom
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bottom-dist-${{ inputs.release_id || 'dev' }}
+          path: bottom-dist.tar
+          retention-days: 3
+          if-no-files-found: error
+
+  build:
+    name: Build (ARM64, OpenMW ${{ inputs.openmw_ref || 'pinned' }})
+    needs: bottom
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Josh's newest companion code
+        if: inputs.companion == 'upstream'
+        run: linux/ci-use-upstream.sh
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bottom-dist-${{ inputs.release_id || 'dev' }}
+
+      - name: Unpack the bottom-screen app
+        run: mkdir -p bottom && tar -C bottom -xf bottom-dist.tar && ls bottom/openmw-ds-bottom/bin
+
+      - name: Install dependencies
+        run: |
+          linux/ci-step.sh "apt update" sudo apt-get update -qq
+          linux/ci-step.sh "Install dependencies" sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $(grep -v '^#' linux/ubuntu-deps.txt)
+
+      - name: Test the bottom-screen connection
+        run: |
+          linux/ci-step.sh "Connection test" linux/tests/run.sh
+          linux/ci-step.sh "Top-screen panels test" linux/tests/top-test.sh
+
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-arm64-${{ inputs.openmw_ref || 'pinned' }}-${{ github.sha }}
+          restore-keys: |
+            ccache-arm64-${{ inputs.openmw_ref || 'pinned' }}-
+            ccache-arm64-
+
+      - name: Build
+        run: |
+          export CCACHE_DIR="$HOME/.cache/ccache" CCACHE_MAXSIZE=2G
+          ccache -z || true
+          linux/ci-step.sh "Build" linux/build.sh --out "$PWD/linux/out" --bottom-dist "$PWD/bottom/openmw-ds-bottom" ${{ inputs.release_id && format('--release-id {0}', inputs.release_id) || '' }} ${{ inputs.openmw_ref && format('--openmw-ref {0}', inputs.openmw_ref) || '' }}
+          ccache -s || true
+
+      - name: Check the game binary
+        run: |
+          B=linux/out/stage/usr/bin
+          file $B/openmw
+          nm -C $B/openmw | grep -q companionLinuxStart || { echo "companion missing from the game"; exit 1; }
+          $B/openmw --version
+          ls -la $B
+          $B/openmw-ds-bottom --version
+          cat linux/out/stage/usr/share/games/openmw-ds/BUILD-INFO
+
+      - name: Self-contained bundle
+        run: linux/ci-step.sh "Bundle" linux/bundle/make-bundle.sh --stage linux/out/stage --out linux/out/bundle
+
+      - name: Test the updater
+        run: linux/ci-step.sh "Updater tests" python3 linux/updater/test_launch.py
+
+      - name: Test the bundle on Fedora
+        run: |
+          linux/ci-step.sh "Bundle on Fedora" docker run --rm \
+            -v "$PWD/linux/bundle:/t:ro" -v "$PWD/linux/out/bundle:/b:ro" \
+            fedora:latest sh /t/test-in-container.sh /b/OpenMW-DS-aarch64.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmw-ds-linux-arm64-${{ inputs.release_id || 'dev' }}
+          path: linux/out/openmw-ds-linux-*.tar.gz
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenMW-DS-aarch64-${{ inputs.release_id || 'dev' }}
+          path: linux/out/bundle/OpenMW-DS-aarch64.tar.gz
+          if-no-files-found: error

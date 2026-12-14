@@ -1,0 +1,157 @@
+name: OpenMW-DS Linux releases
+
+# Once a week (and by hand from the Actions tab), builds the Linux version with Josh's newest
+# companion code and publishes it as a GitHub release, which the launcher on the Thor
+# (linux/updater/openmw-ds-launch) picks up, tries on probation and rolls back if it misbehaves.
+#
+#   stable:  the OpenMW version Josh's Android release uses
+#   nightly: OpenMW's development branch (master)
+#
+# A channel is only rebuilt when something changed (Josh's code, OpenMW master for nightly, or
+# this branch's Linux build). A failed build opens (or updates) an issue instead of releasing.
+# Scheduled runs only happen from the repository's default branch.
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'   # Mondays, 04:17 UTC
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'stable, nightly or both'
+        required: false
+        default: 'both'
+      force:
+        description: 'Build even if nothing changed (true/false)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: openmw-ds-linux-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: What needs building
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      stamp: ${{ steps.p.outputs.stamp }}
+      stable: ${{ steps.p.outputs.stable }}
+      nightly: ${{ steps.p.outputs.nightly }}
+      fp_stable: ${{ steps.p.outputs.fp_stable }}
+      fp_nightly: ${{ steps.p.outputs.fp_nightly }}
+    steps:
+      - id: p
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel || 'both' }}
+          FORCE: ${{ inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y%m%d)
+          josh=$(git ls-remote https://github.com/Josh-Daniels/OpenMW-DS refs/heads/main | cut -c1-12)
+          master=$(git ls-remote https://github.com/OpenMW/openmw refs/heads/master | cut -c1-12)
+          ours=$(echo "${{ github.sha }}" | cut -c1-12)
+          fp_stable="josh=$josh linux=$ours"
+          fp_nightly="josh=$josh openmw=$master linux=$ours"
+          last() { gh release list -R "${{ github.repository }}" --limit 50 --json tagName,publishedAt \
+                     --jq "[.[] | select(.tagName | startswith(\"linux-$1-\"))] | sort_by(.publishedAt) | last | .tagName // empty"; }
+          want() { # channel fingerprint
+            case "$CHANNEL" in both|"$1") ;; *) echo false; return ;; esac
+            [ "$FORCE" = true ] && { echo true; return; }
+            t=$(last "$1"); [ -z "$t" ] && { echo true; return; }
+            gh release view "$t" -R "${{ github.repository }}" --json body --jq .body | grep -qF "fingerprint: $2" && echo false || echo true
+          }
+          echo "stamp=$stamp-$ours" >> "$GITHUB_OUTPUT"
+          echo "stable=$(want stable "$fp_stable")" >> "$GITHUB_OUTPUT"
+          echo "nightly=$(want nightly "$fp_nightly")" >> "$GITHUB_OUTPUT"
+          echo "fp_stable=$fp_stable" >> "$GITHUB_OUTPUT"
+          echo "fp_nightly=$fp_nightly" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  build-stable:
+    needs: plan
+    if: needs.plan.outputs.stable == 'true'
+    uses: ./.github/workflows/openmw-ds-linux.yml
+    with:
+      companion: upstream
+      openmw_ref: ''
+      release_id: linux-stable-${{ needs.plan.outputs.stamp }}
+
+  build-nightly:
+    needs: plan
+    if: needs.plan.outputs.nightly == 'true'
+    uses: ./.github/workflows/openmw-ds-linux.yml
+    with:
+      companion: upstream
+      openmw_ref: master
+      release_id: linux-nightly-${{ needs.plan.outputs.stamp }}
+
+  publish:
+    name: Publish ${{ matrix.channel }}
+    needs: [plan, build-stable, build-nightly]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, nightly]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: linux-${{ matrix.channel }}-${{ needs.plan.outputs.stamp }}
+      WANTED: ${{ needs.plan.outputs[matrix.channel] }}
+      RESULT: ${{ matrix.channel == 'stable' && needs.build-stable.result || needs.build-nightly.result }}
+      FINGERPRINT: ${{ matrix.channel == 'stable' && needs.plan.outputs.fp_stable || needs.plan.outputs.fp_nightly }}
+    steps:
+      - name: Get the build
+        if: env.WANTED == 'true' && env.RESULT == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: OpenMW-DS-aarch64-linux-${{ matrix.channel }}-${{ needs.plan.outputs.stamp }}
+
+      - name: Release it
+        if: env.WANTED == 'true' && env.RESULT == 'success'
+        run: |
+          set -euo pipefail
+          f=OpenMW-DS-aarch64.tar.gz
+          sha256sum "$f" > "$f.sha256"
+          info=$(tar -xzOf "$f" OpenMW-DS-aarch64/usr/share/games/openmw-ds/BUILD-INFO)
+          {
+            echo "OpenMW-DS for Linux ARM64 (AYN Thor / ArmadaOS), ${{ matrix.channel }} channel."
+            echo
+            echo "Unpack, then run \`OpenMW-DS-aarch64/OpenMW-DS --install\` once; after that start"
+            echo "\`~/.local/share/openmw-ds/openmw-ds-launch\` (it updates itself from these releases"
+            echo "and rolls back automatically if a new build misbehaves)."
+            echo
+            echo '```'
+            echo "$info"
+            echo '```'
+            echo
+            echo "fingerprint: $FINGERPRINT"
+          } > notes.md
+          flags=()
+          [ "${{ matrix.channel }}" = nightly ] && flags+=(--prerelease)
+          gh release create "$TAG" -R "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Linux ${{ matrix.channel }} $(date -u +%Y-%m-%d)" --notes-file notes.md "${flags[@]}" \
+            "$f" "$f.sha256"
+          # Keep the last 4 releases per channel.
+          gh release list -R "${{ github.repository }}" --limit 100 --json tagName,publishedAt \
+            --jq "[.[] | select(.tagName | startswith(\"linux-${{ matrix.channel }}-\"))] | sort_by(.publishedAt) | reverse | .[4:] | .[].tagName" |
+          while read -r old; do gh release delete "$old" -R "${{ github.repository }}" --yes --cleanup-tag; done
+
+      - name: Report a failed build
+        if: env.WANTED == 'true' && env.RESULT != 'success'
+        run: |
+          set -euo pipefail
+          title="Linux ${{ matrix.channel }} build failed"
+          body="The weekly ${{ matrix.channel }} build ($FINGERPRINT) failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Players keep their current version; nothing was released. If the failure is in \"Build\", the
+          annotations list the OpenMW patches that no longer apply or the compile errors."
+          n=$(gh issue list -R "${{ github.repository }}" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null || true)
+          { if [ -n "$n" ]; then gh issue comment "$n" -R "${{ github.repository }}" --body "$body"
+            else gh issue create -R "${{ github.repository }}" --title "$title" --body "$body"; fi; } ||
+            echo "::warning::Could not open an issue (Issues may be turned off for this repository): $title"

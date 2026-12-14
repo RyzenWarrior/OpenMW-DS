@@ -1,0 +1,50 @@
+#!/bin/sh
+# OpenMW-DS bottom screen (Compose for Desktop, with its own Java runtime). Connects to a running
+# OpenMW-DS game; can be started before or after it. Usually started by `openmw-ds`.
+#
+#   OPENMW_DS_BOTTOM_MODE=armada   ArmadaOS Game Mode (set by openmw-ds when it goes through
+#                                  armada-run-bottom): load the bottom display's settings, fill it
+#   OPENMW_DS_BOTTOM_SCREEN=<n>    desktop: which screen (default: smallest non-primary one)
+#   OPENMW_DS_BOTTOM_WINDOWED=1    desktop: a normal window
+#   OPENMW_DS_BOTTOM_FOCUSABLE=1   let the window take keyboard focus
+#   OPENMW_DS_BOTTOM_APPID=<n>     Game Mode: Steam app id claimed for the bottom layer (852199)
+HERE=$(dirname "$(readlink -f "$0")")
+PREFIX=$(dirname "$HERE")
+APP="$PREFIX/lib/openmw-ds-bottom/bin/openmw-ds-bottom"
+
+if [ ! -x "$APP" ]; then
+    echo "openmw-ds-bottom: not installed ($APP missing)" >&2
+    exit 1
+fi
+
+if [ "${OPENMW_DS_BOTTOM_MODE:-}" = armada ]; then
+    # armada-run-bottom leaves the bottom display's settings (DISPLAY etc.) in an env file,
+    # possibly just after starting us, so wait for it a little.
+    i=0
+    while [ $i -lt 50 ]; do
+        for f in "${OPENMW_DS_BOTTOM_ENV:-}" "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/armada-bottom-env" \
+                 "/run/user/$(id -u)/armada-bottom-env" /armada-bottom-env; do
+            if [ -n "$f" ] && [ -r "$f" ]; then
+                set -a
+                # shellcheck disable=SC1090
+                . "$f"
+                set +a
+                echo "openmw-ds-bottom: loaded $f" >&2
+                break 2
+            fi
+        done
+        i=$((i + 1))
+        sleep 0.1
+    done
+    if [ -z "${DISPLAY:-}" ]; then
+        echo "openmw-ds-bottom: Game Mode, but no DISPLAY for the bottom screen; giving up" >&2
+        exit 3
+    fi
+    echo "openmw-ds-bottom: Game Mode bottom screen on DISPLAY=$DISPLAY" >&2
+fi
+
+export OPENMW_RESOURCES="${OPENMW_RESOURCES:-$PREFIX/share/games/openmw/resources}"
+export OPENMW_DS_CLAIM="${OPENMW_DS_CLAIM:-$HERE/openmw-ds-claim}"
+# Java's own window toolkit is X11-only; on a Wayland desktop it runs through Xwayland.
+export _JAVA_AWT_WM_NONREPARENTING=1
+exec "$APP" "$@"
